@@ -1,0 +1,100 @@
+%%
+%% Topic Proposal template (single page) for the PPC project.
+%% Based on `sample-sigchi.tex' (acmart), modified by the faculty @ DI/FCUL.
+%%
+%% IMPORTANT: the proposal must fit in ONE page, references included.
+%% Do not change margins, font size, or spacing to make it fit.
+%%
+\documentclass[sigplan]{acmart}
+\settopmatter{printacmref=false} % Removes citation information below abstract
+\renewcommand\footnotetextcopyrightpermission[1]{} % removes footnote with conference information in first column
+\usepackage{array}
+
+%% end of the preamble, start of the body of the document source.
+\begin{document}
+
+\title{Concurrency models and JVM concurrency primitives on load tester performance}
+
+\author{Guilherme Dias}
+\affiliation{%
+ \institution{
+  Programação Paralela e Concorrente \\
+  Mestrado em \{Engenharia Informática\} \\
+  Faculdade de Ciências, Universidade de Lisboa}
+ }
+\email{fc57163@alunos.ciencias.ulisboa.pt}
+
+
+\begin{abstract}
+
+Benchmarking JVM and it's concurrency primitives against different concurrency models on a load testing system written in Kotlin.
+
+\end{abstract}
+
+\pagestyle{plain} % removes running headers
+
+\maketitle
+
+\section{Topic and Motivation}
+
+The JVM has many concurrency primitives, threads, virtual threads, coroutines... I want to study their inpact on the performance of a load tester written in Kotlin. I want to combine these concurrency primitives with different concurrency models such as master/worker, fork/join and others to understand their impact on throughput, memmory and energy efficiency.
+
+I believe this study will tackle two areas of interest and might be interesting to two different categories of engineers/reaserchers:\\
+\noindent- People interested in the JVM, JVM developers, framework designers, mobile developers\\
+\noindent- People interested in system testing, testing engineers, framework designers and reaserchers 
+
+
+\section{Research Questions}
+
+\noindent\textbf{RQ1.} Do Coroutines outperform Virtual Threads in throughput for any number of CPU cores? \\ 
+\noindent\textbf{H1.} I expect that Kotlin's coroutines outperform Virtual Threads for a single core but not for multiple cores.\\
+\noindent\textbf{RQ2.} Does Fork/Join outperform Master/Worker in throughput?\\
+\noindent\textbf{H2.} I expect Master/Worker to outperform Fork/Join because the synchronization of calls to the persistance layer might improve IO latency.\\
+\noindent\textbf{RQ3.} Do Virtual Threads have higher latencey than Kotlin's coroutines?
+
+
+\section{Type of Study}
+
+This study is an original measurement building upon other comparisons of Threads, Virtual Threads and Coroutines \cite{sadaraboina2021performance}\cite{beronic2022comparison}\cite{safronov2024kotlin}, but with a focus on concurrency model comparisons and load testing systems which I couldn't find elsewhere.
+
+
+\section{Planned Methodology}
+
+\noindent I intend to build three load testers each for a different concurrency model (fork/join, master/worker, actor model) and modify them to use Threads, Virtual Threads and Coroutines, hopefully reusing a lot of code. The load tester will mock external http calls and record some metrics that have to be stored on a database. 
+
+\noindent\textbf{Independent variables.} Number of CPU cores (1, 2, 4, 8), Target request rate (r/s) (100, 1k, 10k, 50k), Mocked External Latency (0, 10, 50) ms
+
+\noindent\textbf{Dependent variables.} Maximum sustainable throughput, latency, memory utilization, energy footprint. I'll use microbenchmarking, time and powercap/scaphandre to read all these metrics.
+
+\noindent\textbf{Held constant.} Machine, Random seeds, Kotlin compiler, JVM version, only required processes should be running, others.
+
+\section{Experimental Setup and Feasibility}
+
+
+\noindent\textbf{Hardware and software.} Dell Inc. Precision 3660, 16.0 GiB of RAM, 12th Gen Intel i7-12700k, PC801 NVM SK hynx 512 GB. Ubuntu 24.04 LTS, Linux kernel 7.0.0-24-generic, Kotlin 2.4.21, OpenJDK 25.
+
+\noindent\textbf{Risks.} Benchmarking a load tester might be hard because there are other evident bottlenecks such as disk writing speed, memory availability and available network sockets that might hinder the system's performance and increase artifical task time.
+
+\section{Plan}
+
+By 11 Nov I plan to have all load testers implemented. I plan to also have some testing scripts ready.
+By 02 Dec I plan to have the full testing pipeline to measure every metric stated above and the full data sets and Python scripts to plot the data and infer knowledge from the experiment.
+
+\section{Key References}
+
+I will use Sadaranboina's study\cite{sadaraboina2021performance} as the main reference for Kotlin's concurrency primitive analysis with no emphasis at all on mobile development, taking George's statistically rigourous approach for Java benchmarking and apply it to Kotlin \cite{statisticallyRigorousJava} and jiang's survey \cite{jiang2015survey} on load testing tools.
+
+\medskip
+
+\noindent\textbf{Use of AI tools.} AI agents like Github Copilot will be used for development of both the load testing systems as well as the testing scripts as a peer programmer, and Chatbot's like ChatGPT will be rigourously used as a search engines and not as sources themselves.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% The next two lines define the bibliography style to be used, and
+%% the bibliography file.
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{sample-base}
+
+
+
+\end{document}

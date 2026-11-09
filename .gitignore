@@ -1,0 +1,12 @@
+# Latex
+*.aux
+*.bbl
+*.blg
+*.cls
+*.fdb_latexmk
+*.fls
+*.synctex.gz
+*.out
+*.pdf
+main.log
+.deprecated/
