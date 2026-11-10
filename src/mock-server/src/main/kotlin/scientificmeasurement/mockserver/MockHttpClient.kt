@@ -3,17 +3,17 @@ package scientificmeasurement.mockserver
 class MockHttpClient(
     private val network: MockNetwork,
 ) {
-    fun create(jsonObject: JsonObject): Boolean? =
-        send(Request(method = Method.CREATE, body = jsonObject))
+    fun create(id : Long, jsonObject: JsonObject): Boolean? =
+        send(Request(id = id, method = Method.CREATE, body = jsonObject))
 
-    fun read(jsonObject: JsonObject): Boolean? =
-        send(Request(method = Method.READ, body = jsonObject))
+    fun read(id: Long, jsonObject: JsonObject): Boolean? =
+        send(Request(id = id, method = Method.READ, body = jsonObject))
 
-    fun update(jsonObject: JsonObject): Boolean? =
-        send(Request(method = Method.UPDATE, body = jsonObject))
+    fun update(id: Long, jsonObject: JsonObject): Boolean? =
+        send(Request(id = id, method = Method.UPDATE, body = jsonObject))
 
-    fun delete(jsonObject: JsonObject): Boolean? =
-        send(Request(method = Method.DELETE, body = jsonObject))
+    fun delete(id: Long, jsonObject: JsonObject): Boolean? =
+        send(Request(id = id, method = Method.DELETE, body = jsonObject))
 
     private fun send(request: Request): Boolean? = network.send(request)
 }

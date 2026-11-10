@@ -8,14 +8,9 @@ enum class Method {
 }
 
 data class Request(
+    val id: Long,
     val method: Method,
     val body: JsonObject,
 )
 
 typealias JsonObject = Map<String, Any?>
-
-val JsonObject.id: Long?
-    get() = (this["id"] as? Number)?.toLong()
-
-internal fun JsonObject.withId(id: Long): JsonObject =
-    if (this["id"] == id) this else this + ("id" to id)

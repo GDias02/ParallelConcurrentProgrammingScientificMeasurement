@@ -1,47 +1,37 @@
 package scientificmeasurement.mockserver
 
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
+import kotlin.random.Random
 
-class MockServer {
-    private val records = ConcurrentHashMap<Long, JsonObject>()
-    private val nextId = AtomicLong()
-
-    fun handle(request: Request): Boolean = process(request)
-
-    fun read(id: Long): JsonObject? = records[id]
-
-    fun size(): Int = records.size
-
-    private fun process(request: Request): Boolean =
-        when (request.method) {
-            Method.CREATE -> create(request.body)
-            Method.READ -> readRecord(request.body)
-            Method.UPDATE -> update(request.body)
-            Method.DELETE -> delete(request.body)
+class MockServer(
+    private val delayRanges: Map<Method, LongRange> = DEFAULT_DELAY_RANGES,
+) {
+    init {
+        require(delayRanges.keys == Method.entries.toSet()) {
+            "A delay range must be configured for every request method"
         }
-
-    private fun create(body: JsonObject): Boolean {
-        val id = body.id ?: nextId.incrementAndGet()
-        if (records.putIfAbsent(id, body.withId(id)) != null) {
-            return false
+        require(delayRanges.values.all { !it.isEmpty() && it.first >= 0 }) {
+            "Delay ranges must be non-empty and non-negative"
         }
-        return true
     }
 
-    private fun readRecord(body: JsonObject): Boolean =
-        body.id?.let(records::containsKey) ?: false
-
-    private fun update(body: JsonObject): Boolean {
-        val id = body.id ?: return false
-        if (!records.containsKey(id)) {
-            return false
-        }
-        records[id] = body
-        return true
+    fun handle(request: Request): Boolean {
+        val seed = request.id.hashCode()
+        val rng = Random(seed)
+        Thread.sleep(delayMillis(request.method, rng))
+        return rng.nextDouble() < SUCCESS_PROBABILITY
     }
 
-    private fun delete(body: JsonObject): Boolean =
-        body.id?.let { records.remove(it) != null } ?: false
-
+    private fun delayMillis(method: Method, rng: Random): Long {
+        val range = delayRanges.getValue(method)
+        return rng.nextLong(range.first,range.last + 1)
+    }
+    private companion object {
+        const val SUCCESS_PROBABILITY = 0.97
+        val DEFAULT_DELAY_RANGES = mapOf(
+            Method.READ to (1L..5L),
+            Method.CREATE to (2L..10L),
+            Method.UPDATE to (5L..15L),
+            Method.DELETE to (6L..15L),
+        )
+    }
 }

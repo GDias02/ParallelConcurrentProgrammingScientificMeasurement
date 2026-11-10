@@ -1,13 +1,14 @@
 package scientificmeasurement.mockserver
 
 import java.util.concurrent.ThreadLocalRandom
+import kotlin.random.Random
 
 class MockNetwork(
     private val server: (Request) -> Boolean,
-    private val random: () -> Double = { ThreadLocalRandom.current().nextDouble() },
 ) {
     fun send(request: Request): Boolean? {
-        if (random() < DELIVERY_PROBABILITY) {
+        val rng = Random(request.id.hashCode())
+        if (rng.nextDouble() < DELIVERY_PROBABILITY) {
             return server(request)
         }
 
