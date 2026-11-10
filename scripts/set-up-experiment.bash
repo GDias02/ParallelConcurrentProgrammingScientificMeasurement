@@ -1,0 +1,89 @@
+#!/bin/bash
+
+set -e
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_ROOT"
+
+DB_DIR="./db"
+PYTHON_VERSION="3.14.4"
+
+# 1. Create database directory
+mkdir -p "$DB_DIR"
+echo "[OK] Database directory ready: $DB_DIR"
+
+# 2. Check OpenJDK
+echo "Checking OpenJDK..."
+
+if ! command -v java &> /dev/null; then
+    echo "[ERROR] Java is not installed."
+    exit 1
+fi
+
+JAVA_VM=$(java -XshowSettings:properties -version 2>&1 |
+    awk -F '= ' '/java.vm.name =/ {print $2; exit}')
+
+if [[ "$JAVA_VM" != *"OpenJDK"* || "$JAVA_VM" != *"Server VM"* ]]; then
+    echo "[ERROR] OpenJDK HotSpot is required."
+    echo "Detected: $JAVA_VM"
+    exit 1
+fi
+
+echo "[OK] OpenJDK HotSpot detected: $JAVA_VM"
+
+java -version
+
+# 3. Check Gradle Wrapper
+echo "Checking Gradle..."
+
+if [ ! -f "./gradlew" ]; then
+    echo "[ERROR] Gradle Wrapper not found."
+    exit 1
+fi
+
+chmod +x ./gradlew
+
+./gradlew --version
+
+echo "[OK] Gradle Wrapper is working."
+
+# 4. Check Python
+echo "Checking Python..."
+
+if ! command -v python3 &> /dev/null; then
+    echo "[ERROR] Python 3 is not installed."
+    exit 1
+fi
+
+INSTALLED_VERSION=$(python3 --version | awk '{print $2}')
+
+if [ "$INSTALLED_VERSION" != "$PYTHON_VERSION" ]; then
+    echo "[ERROR] Expected Python $PYTHON_VERSION, found $INSTALLED_VERSION"
+    exit 1
+fi
+
+echo "[OK] Python $PYTHON_VERSION found."
+
+# 5. Initialize database schema
+echo "Initializing database schema..."
+
+./gradlew :db:initializeSchema
+
+echo "[OK] Database schema initialized."
+
+# 6. Populate Database
+
+echo "Populating Database"
+
+python3 ./scripts/generate_requests.py
+
+echo "[OK] concluded DB is ready for the experiments"
+
+echo "DB hash while developing: 598a3ce2afea055b656d06e18ded960f45b723943086105d8ec20218fffadc43"
+
+# 7. Success
+echo ""
+echo "================================"
+echo "All environment checks passed!"
+echo "================================"

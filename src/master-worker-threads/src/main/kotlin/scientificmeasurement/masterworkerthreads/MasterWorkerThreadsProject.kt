@@ -1,0 +1,3 @@
+package scientificmeasurement.masterworkerthreads
+
+object MasterWorkerThreadsProject

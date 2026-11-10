@@ -10,6 +10,8 @@ Engineering)
 
 ### Questions
 
+#### Open or Closed Desing
+
 - Open or Closed Design? [paper](https://www.usenix.org/legacy/events/nsdi06/tech/full_papers/schroeder/schroeder.pdf)
     - Close System Model: New Job Arrivals are only triggered by job completions
     - Close System Model: New Jobs Arrivals are independent of job completions
@@ -24,6 +26,25 @@ We'll pick an open model because we're trying to measure maximum throughput aswe
 Since we have to implement multiple concurrency models aswel, it makes sense to opt for a single model, a real performance testing system would support all three.
 
 According to the [paper](https://www.usenix.org/legacy/events/nsdi06/tech/full_papers/schroeder/schroeder.pdf) this will heavily influence which concurrency model is most effective and this HAS to be stated in the conclusions, I also believe this will significantly influence which concurrency model is best.
+
+#### What will be recorder per perfomance run
+
+What is it that the performance tester must record?
+
+- It needs to record mean/median/stdrd dev. response time
+- percentiles p90 e p95 of response time
+- number of requests sent
+- mean/median/strd dev. response time per type of request
+- number of successful requests
+- number of unsuccessful requests
+  - number of retries
+- number of lost requests (to the network)
+- data sent (bytes/sec)
+- data received (bytes/sec)
+
+## How to Run the Tests
+
+- Ensure to populate the database with Requests (run populateDb.kts)
 
 ### What has to be reported for each run
 

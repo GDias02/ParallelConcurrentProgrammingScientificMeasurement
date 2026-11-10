@@ -6,23 +6,23 @@ include(":db")
 include(":scientific-data-writer")
 
 // The 6 experimental systems
-include(":virtual-threads-fork-join")
-include(":threads-fork-join")
-include(":coroutines-fork-join")
-include(":threads-master-worker")
-include(":virtual-threads-master-worker")
-include(":coroutines-master-worker")
+include(":fork-join-virtual-threads")
+include(":fork-join-threads")
+include(":fork-join-coroutines")
+include(":master-worker-threads")
+include(":master-worker-virtual-threads")
+include(":master-worker-coroutines")
 
 listOf(
     "mock-server",
     "db",
     "scientific-data-writer",
-    "virtual-threads-fork-join",
-    "threads-fork-join",
-    "coroutines-fork-join",
-    "threads-master-worker",
-    "virtual-threads-master-worker",
-    "coroutines-master-worker",
+    "fork-join-virtual-threads",
+    "fork-join-threads",
+    "fork-join-coroutines",
+    "master-worker-threads",
+    "master-worker-virtual-threads",
+    "master-worker-coroutines",
 ).forEach { projectName ->
     project(":$projectName").projectDir = file("src/$projectName")
 }

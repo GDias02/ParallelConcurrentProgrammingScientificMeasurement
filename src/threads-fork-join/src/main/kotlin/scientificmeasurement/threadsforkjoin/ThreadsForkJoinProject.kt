@@ -1,3 +1,0 @@
-package scientificmeasurement.threadsforkjoin
-
-object ThreadsForkJoinProject
