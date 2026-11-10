@@ -1,0 +1,3 @@
+package scientificmeasurement.coroutinesmasterworker
+
+object CoroutinesMasterWorkerProject

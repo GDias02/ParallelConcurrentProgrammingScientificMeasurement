@@ -9,4 +9,24 @@
 *.out
 *.pdf
 main.log
+
+# Kotlin / Gradle
+.gradle/
+build/
+**/build/
+.kotlin/
+out/
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Local machine configuration
+local.properties
+
+# JVM crash logs
+hs_err_pid*.log
+
 .deprecated/
