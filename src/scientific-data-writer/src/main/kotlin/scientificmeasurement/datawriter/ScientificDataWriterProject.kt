@@ -1,3 +1,0 @@
-package scientificmeasurement.datawriter
-
-object ScientificDataWriterProject

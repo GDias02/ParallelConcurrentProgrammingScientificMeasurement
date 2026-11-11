@@ -21,7 +21,7 @@ class RequestGenerator(
             while (true) {
                 yield(
                     Request(
-                        id = id,
+                        id = random.nextLong(),
                         method = generateMethod(),
                         params = generateParams(),
                     ),

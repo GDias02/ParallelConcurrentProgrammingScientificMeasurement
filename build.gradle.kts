@@ -21,7 +21,8 @@ val args = listOf(
     "-XX:-UseAdaptiveSizePolicy",     // don't let the GC resize generations
     "-Xmn${benchYoungMb}m",           // fixed young generation
 
-    "-XX:+AlwaysPreTouch", // Heap: committed up front, never resized
+    // Not a good a idea to commit heap upfront if I'm trying to measure memmory consumption
+    //"-XX:+AlwaysPreTouch", // Heap: committed up front, never resized
     "-XX:ActiveProcessorCount=$benchCpus", 
 
     // Remove locale/encoding/timezone differences between machines

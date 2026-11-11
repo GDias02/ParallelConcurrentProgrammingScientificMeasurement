@@ -1,3 +1,0 @@
-package scientificmeasurement.forkjoincoroutines
-
-object ForkJoinCoroutinesProject

@@ -2,12 +2,9 @@ description = "Shared database access library"
 
 dependencies {
     implementation("org.xerial:sqlite-jdbc:3.47.2.0")
-    testImplementation(kotlin("test"))
+    implementation(project(":request-generator"))
 }
 
-tasks.test {
-    useJUnitPlatform()
-}
 
 tasks.register<JavaExec>("initializeSchema") {
     group = "database"
