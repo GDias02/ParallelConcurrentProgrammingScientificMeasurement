@@ -1,9 +1,13 @@
-package scientificmeasurement.mockserver
+package scientificmeasurement.mockserver.standard
+
+import scientificmeasurement.mockserver.JsonObject
+import scientificmeasurement.mockserver.Method
+import scientificmeasurement.mockserver.Request
 
 class MockHttpClient(
     private val network: MockNetwork,
 ) {
-    fun create(id : Long, jsonObject: JsonObject): Boolean? =
+    fun create(id: Long, jsonObject: JsonObject): Boolean? =
         send(Request(id = id, method = Method.CREATE, body = jsonObject))
 
     fun read(id: Long, jsonObject: JsonObject): Boolean? =

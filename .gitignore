@@ -13,6 +13,7 @@ main.log
 # Kotlin / Gradle
 .gradle/
 build/
+bin/
 **/build/
 .kotlin/
 out/

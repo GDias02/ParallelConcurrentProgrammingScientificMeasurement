@@ -1,20 +1,21 @@
-package scientificmeasurement.mockserver
+package scientificmeasurement.mockserver.suspending
 
-import java.util.concurrent.ThreadLocalRandom
 import kotlin.random.Random
+import kotlinx.coroutines.delay
+import scientificmeasurement.mockserver.Request
 
-class MockNetwork(
-    private val server: (Request) -> Boolean,
+class MockSuspendingNetwork(
+    private val server: suspend (Request) -> Boolean,
     private val latency: Long = DEFAULT_LATENCY_MILLIS,
 ) {
-    fun send(request: Request): Boolean? {
+    suspend fun send(request: Request): Boolean? {
         val rng = Random(request.id.hashCode())
         if (rng.nextDouble() < DELIVERY_PROBABILITY) {
-            Thread.sleep(DEFAULT_LATENCY_MILLIS)
+            delay(latency)
             return server(request)
         }
 
-        Thread.sleep(
+        delay(
             rng.nextLong(
                 MIN_FAILURE_DELAY_MILLIS,
                 MAX_FAILURE_DELAY_MILLIS + 1,

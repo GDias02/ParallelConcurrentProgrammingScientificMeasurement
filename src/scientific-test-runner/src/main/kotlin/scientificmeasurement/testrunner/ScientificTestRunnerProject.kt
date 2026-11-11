@@ -1,0 +1,3 @@
+package scientificmeasurement.testrunner
+
+object ScientificTestRunnerProject

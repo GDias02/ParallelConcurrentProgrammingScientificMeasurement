@@ -9,6 +9,34 @@ allprojects {
     }
 }
 
+// Sweep heap sizes from the CLI: ./gradlew bench -PbenchHeapMb=4096
+val benchHeapMb = (findProperty("benchHeapMb") as String?)?.toInt() ?: 4096
+val benchYoungMb = benchHeapMb / 3
+val benchCpus = (findProperty("benchCpus") as String?) ?: "4"
+
+val args = listOf(
+    // Collector: exactly one, never left to ergonomics
+    "-XX:+UseG1GC",
+    "-XX:ParallelGCThreads=$benchCpus",
+    "-XX:-UseAdaptiveSizePolicy",     // don't let the GC resize generations
+    "-Xmn${benchYoungMb}m",           // fixed young generation
+
+    "-XX:+AlwaysPreTouch", // Heap: committed up front, never resized
+    "-XX:ActiveProcessorCount=$benchCpus", 
+
+    // Remove locale/encoding/timezone differences between machines
+    "-Dfile.encoding=UTF-8",
+    "-Duser.timezone=UTC",
+    "-Duser.language=en",
+    "-Duser.country=US",
+
+    // Verification: check these in the output
+    "-XX:+PrintCommandLineFlags",
+    "-Xlog:gc:stdout",
+
+)
+
+
 subprojects {
     apply(plugin = "org.jetbrains.kotlin.jvm")
 
@@ -20,8 +48,23 @@ subprojects {
     tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
-            // Optional: Enable strict mode or extra compiler warnings for scientific rigor
             allWarningsAsErrors.set(false) 
         }
+    }
+
+    // Applies to every JVM code
+    tasks.withType<JavaExec>().configureEach {
+        minHeapSize = "${benchHeapMb}m"
+        maxHeapSize = "${benchHeapMb}m"   // -Xms == -Xmx
+        jvmArgs(args)
+        // Neutralize flags injected from the environment
+        environment("JAVA_TOOL_OPTIONS", "")
+        environment("JDK_JAVA_OPTIONS", "")
+    }
+
+    // Reproducible build artifacts, not that relevant
+    tasks.withType<AbstractArchiveTask>().configureEach {
+        isPreserveFileTimestamps = false
+        isReproducibleFileOrder = true
     }
 }

@@ -53,7 +53,13 @@ What is it that the performance tester must record?
 - concurrency primitives; concurrency model
 
 ### The workload
-- Since we're talking about an API exposed to the public, 
+
+- Since we're talking about an API exposed to the public
+
+### JVM considerations
+
+- Before any run, run the GC!
+- Keep the same jvm flags, same input and same heap size
 
 ### Other
 
