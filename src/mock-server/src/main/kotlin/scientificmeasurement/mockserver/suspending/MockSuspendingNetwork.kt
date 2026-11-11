@@ -2,7 +2,7 @@ package scientificmeasurement.mockserver.suspending
 
 import kotlin.random.Random
 import kotlinx.coroutines.delay
-import scientificmeasurement.mockserver.Request
+import scientificmeasurement.requestgenerator.Request
 
 class MockSuspendingNetwork(
     private val server: suspend (Request) -> Boolean,

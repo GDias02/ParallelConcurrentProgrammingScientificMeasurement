@@ -1,7 +1,7 @@
 package scientificmeasurement.mockserver.standard
 
 import kotlin.random.Random
-import scientificmeasurement.mockserver.Request
+import scientificmeasurement.requestgenerator.Request
 
 class MockNetwork(
     private val server: (Request) -> Boolean,

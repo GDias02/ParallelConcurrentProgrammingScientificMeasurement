@@ -1,6 +1,6 @@
 package scientificmeasurement.requestgenerator
 
-import java.util.Random
+import kotlin.random.Random
 
 /**
  * Generates requests using only the supplied random source.
@@ -16,7 +16,7 @@ class RequestGenerator(
 ) {
     fun generate(): Sequence<Request> {
         return sequence {
-            var id = 1L;
+            var id = 1L
 
             while (true) {
                 yield(

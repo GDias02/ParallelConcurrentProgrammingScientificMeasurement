@@ -1,4 +1,11 @@
 package scientificmeasurement.masterworkerthreads
 
-class Master {
+class Master (
+
+) : Runnable{
+
+    override fun run() {
+        TODO("Not yet implemented")
+    }
+
 }

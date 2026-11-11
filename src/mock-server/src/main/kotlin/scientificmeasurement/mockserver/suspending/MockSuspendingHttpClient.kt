@@ -1,23 +1,24 @@
 package scientificmeasurement.mockserver.suspending
 
-import scientificmeasurement.mockserver.JsonObject
-import scientificmeasurement.mockserver.Method
-import scientificmeasurement.mockserver.Request
+import scientificmeasurement.requestgenerator.Request
+import scientificmeasurement.requestgenerator.RequestMethod
+import scientificmeasurement.requestgenerator.RequestParam
+
 
 class MockSuspendingHttpClient(
     private val network: MockSuspendingNetwork,
 ) {
-    suspend fun create(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.CREATE, body = jsonObject))
+    suspend fun create(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.CREATE, params = params))
 
-    suspend fun read(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.READ, body = jsonObject))
+    suspend fun read(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.READ, params = params))
 
-    suspend fun update(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.UPDATE, body = jsonObject))
+    suspend fun update(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.UPDATE, params = params))
 
-    suspend fun delete(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.DELETE, body = jsonObject))
+    suspend fun delete(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.DELETE, params = params))
 
-    private suspend fun send(request: Request): Boolean? = network.send(request)
+    suspend fun send(request: Request): Boolean? = network.send(request)
 }

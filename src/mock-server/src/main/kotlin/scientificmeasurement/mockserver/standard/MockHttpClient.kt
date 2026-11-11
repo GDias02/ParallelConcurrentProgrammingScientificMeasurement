@@ -1,23 +1,23 @@
 package scientificmeasurement.mockserver.standard
 
-import scientificmeasurement.mockserver.JsonObject
-import scientificmeasurement.mockserver.Method
-import scientificmeasurement.mockserver.Request
+import scientificmeasurement.requestgenerator.Request
+import scientificmeasurement.requestgenerator.RequestMethod
+import scientificmeasurement.requestgenerator.RequestParam
 
 class MockHttpClient(
     private val network: MockNetwork,
 ) {
-    fun create(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.CREATE, body = jsonObject))
+    fun create(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.CREATE, params = params))
 
-    fun read(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.READ, body = jsonObject))
+    fun read(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.READ, params = params))
 
-    fun update(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.UPDATE, body = jsonObject))
+    fun update(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.UPDATE, params = params))
 
-    fun delete(id: Long, jsonObject: JsonObject): Boolean? =
-        send(Request(id = id, method = Method.DELETE, body = jsonObject))
+    fun delete(id: Long, params: List<RequestParam> = emptyList()): Boolean? =
+        send(Request(id = id, method = RequestMethod.DELETE, params = params))
 
-    private fun send(request: Request): Boolean? = network.send(request)
+    fun send(request: Request): Boolean? = network.send(request)
 }
