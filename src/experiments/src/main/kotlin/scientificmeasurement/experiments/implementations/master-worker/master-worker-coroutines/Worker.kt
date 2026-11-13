@@ -30,33 +30,31 @@ class Worker (
 ) {
 
     suspend fun run(scope: CoroutineScope) {
-        val rand = Random(seed)
-        val generator = RequestGenerator(rand).generate().iterator()
+        val generator = RequestGenerator(Random(seed)).generate().iterator()
         Pacer.suspendingPaceLoop(rps, t){ i ->
             val req = generator.next() // The sequence is infinite, there's always a next
                                     // needs to be created by worker for thread safety porpuses
 
-            val t0 = System.nanoTime() // For thread startup latency
+            val startTime = System.nanoTime() // For thread startup latency
             scope.launch { 
-                val threadStartupLatency = System.nanoTime() - t0
+                val threadStartupLatency = System.nanoTime() - startTime
 
-                val t1 = System.nanoTime()
+                val requestStart = System.nanoTime()
                 val successful = client.send(req)
-                val responseTime = System.nanoTime() - t1
+                val responseTime = System.nanoTime() - requestStart
             
-                val metric = RequestResponseMetric(
+                dbManager.chan.send(
+                    RequestResponseMetric(
                     runId,
-                    startTime = t0,
+                    startTime = startTime,
                     threadStartupLatency,
                     responseTime,
                     delivered = successful != null,
                     successful = successful != null && successful,
                     req.method
-                )    
-                
-                dbManager.chan.send(metric)
+                    )
+                )
             }
-            
         }
     }
 

@@ -1,6 +1,7 @@
 package scientificmeasurement.masterworkercoroutines
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import scientificmeasurement.mockserver.MockHttpClientFactory
@@ -17,7 +18,7 @@ class Master (
         val numberOfWorkers = Runtime.getRuntime().availableProcessors()
         val chunkSize = rps.toDouble() / numberOfWorkers
         val client = MockHttpClientFactory.newSuspendingClient(latency)
-        val dbManager = DatabaseManager(numberOfWorkers, maxOf(chunkSize.toInt(), 1_000))
+        val dbManager = DatabaseManager(maxOf(chunkSize.toInt(), 1_000))
         val databaseJob = dbManager.run(scope)
 
         val workers = (0 until numberOfWorkers).map { workerIndex ->

@@ -2,12 +2,12 @@ package scientificmeasurement.experimentrunner
 
 import scientificmeasurement.experiments.Experiment
 import scientificmeasurement.experiments.ExperimentParams
-import scientificmeasurement.forkjoincoroutines.ForkJoinCoroutinesProject
-import scientificmeasurement.forkjointhreads.ForkJoinThreadsProject
-import scientificmeasurement.forkjoinvirtualthreads.ForkJoinVirtualThreadsProject
-import scientificmeasurement.masterworkercoroutines.MasterWorkerCoroutinesProject
-import scientificmeasurement.masterworkerthreads.MasterWorkerThreadsProject
-import scientificmeasurement.masterworkervirtualthreads.MasterWorkerVirtualThreadsProject
+import scientificmeasurement.forkjoincoroutines.ForkJoinCoroutinesExperiment
+import scientificmeasurement.forkjointhreads.ForkJoinThreadsExperiment
+import scientificmeasurement.forkjoinvirtualthreads.ForkJoinVirtualThreadsExperiment
+import scientificmeasurement.masterworkercoroutines.MasterWorkerCoroutinesExperiment
+import scientificmeasurement.masterworkerthreads.MasterWorkerThreadsExperiment
+import scientificmeasurement.masterworkervirtualthreads.MasterWorkerVirtualThreadsExperiment
 import java.lang.management.ManagementFactory
 
 
@@ -45,12 +45,12 @@ object ExperimentRunner {
     
     private fun getExperiment(name: String): Experiment {
         return when (name) {
-            "fork-join-threads" -> ForkJoinThreadsProject()
-            "fork-join-virtual-threads" -> ForkJoinVirtualThreadsProject()
-            "fork-join-coroutines" -> ForkJoinCoroutinesProject()
-            "master-worker-threads" -> MasterWorkerThreadsProject()
-            "master-worker-virtual-threads" -> MasterWorkerVirtualThreadsProject()
-            "master-worker-coroutines" -> MasterWorkerCoroutinesProject()
+            "fork-join-threads" -> ForkJoinThreadsExperiment()
+            "fork-join-virtual-threads" -> ForkJoinVirtualThreadsExperiment()
+            "fork-join-coroutines" -> ForkJoinCoroutinesExperiment()
+            "master-worker-threads" -> MasterWorkerThreadsExperiment()
+            "master-worker-virtual-threads" -> MasterWorkerVirtualThreadsExperiment()
+            "master-worker-coroutines" -> MasterWorkerCoroutinesExperiment()
             else -> throw IllegalArgumentException("Unknown experiment module: '$name'")
         }
     }

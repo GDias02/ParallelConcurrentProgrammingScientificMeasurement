@@ -4,12 +4,12 @@ import kotlinx.coroutines.runBlocking
 import scientificmeasurement.db.entity.Run
 import scientificmeasurement.db.entity.idFromRun
 import scientificmeasurement.db.repositories.RunRepository
-import scientificmeasurement.experiments.Experiment
 import scientificmeasurement.experiments.ExperimentParams
+import scientificmeasurement.experiments.implementations.MasterWorker
 import java.util.concurrent.ThreadLocalRandom
 
-class MasterWorkerCoroutinesProject
-: Experiment {
+class MasterWorkerCoroutinesExperiment
+: MasterWorker {
     private val concurrencyModel = "master-worker"
     private val concurrencyPrimitive = "coroutines"
     
