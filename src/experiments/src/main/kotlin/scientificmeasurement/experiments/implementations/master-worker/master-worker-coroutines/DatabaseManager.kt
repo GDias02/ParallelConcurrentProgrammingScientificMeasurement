@@ -12,8 +12,6 @@ class DatabaseManager (
 ){
     val chan = Channel<RequestResponseMetric>(capacity = minOf(chunk, 500))
 
-    fun getChan(): Channel<RequestResponseMetric> = chan
-
     fun run(scope: CoroutineScope) = scope.launch {
         var repository = RequestResponseMetricRepository()
         repository.openBatch(chunk).use { batch -> 

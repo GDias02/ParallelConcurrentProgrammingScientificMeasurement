@@ -4,14 +4,14 @@ rootProject.name = "concurrency-benchmarks"
 include(":mock-server")
 include(":db")
 include(":request-generator")
-include(":scientific-test-runner")
+include(":experiment-runner")
 include(":experiments")
 
 listOf(
     "mock-server",
     "db",
     "request-generator",
-    "scientific-test-runner",
+    "experiment-runner",
     "experiments",
 ).forEach { projectName ->
     project(":$projectName").projectDir = file("src/$projectName")

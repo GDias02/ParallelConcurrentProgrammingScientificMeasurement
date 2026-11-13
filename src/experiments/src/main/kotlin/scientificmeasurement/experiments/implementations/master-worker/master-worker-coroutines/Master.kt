@@ -35,7 +35,7 @@ class Master (
         }
 
         workers.joinAll()
-        dbManager.getChan().close()
+        dbManager.chan.close()
         databaseJob.join()
     }
 

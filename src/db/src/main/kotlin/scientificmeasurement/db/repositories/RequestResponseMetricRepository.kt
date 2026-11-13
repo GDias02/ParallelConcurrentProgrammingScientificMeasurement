@@ -88,20 +88,21 @@ class RequestResponseMetricRepository(
         metric: RequestResponseMetric,
     ) {
         statement.setLong(1, metric.runId)
-        statement.setLong(2, metric.threadStartupLatency)
-        statement.setLong(3, metric.responseTime)
-        statement.setBoolean(4, metric.delivered)
-        statement.setBoolean(5, metric.successful)
-        statement.setString(6, metric.method.name)
+        statement.setLong(2, metric.startTime)
+        statement.setLong(3, metric.threadStartupLatency)
+        statement.setLong(4, metric.responseTime)
+        statement.setBoolean(5, metric.delivered)
+        statement.setBoolean(6, metric.successful)
+        statement.setString(7, metric.method.name)
     }
 
     private companion object {
         const val DEFAULT_JDBC_URL = DatabaseConnection.DEFAULT_JDBC_URL
         const val INSERT_SQL = """
             INSERT INTO request_response_metrics (
-                run_id, thread_startup_latency, response_time,
+                run_id, start_time, thread_startup_latency, response_time,
                 delivered, successful, method
-            ) VALUES (?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """
     }
 }

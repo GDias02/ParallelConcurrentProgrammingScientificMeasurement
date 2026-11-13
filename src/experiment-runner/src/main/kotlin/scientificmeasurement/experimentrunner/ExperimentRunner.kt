@@ -1,4 +1,4 @@
-package scientificmeasurement.testrunner
+package scientificmeasurement.experimentrunner
 
 import scientificmeasurement.experiments.Experiment
 import scientificmeasurement.experiments.ExperimentParams
@@ -8,17 +8,22 @@ import scientificmeasurement.forkjoinvirtualthreads.ForkJoinVirtualThreadsProjec
 import scientificmeasurement.masterworkercoroutines.MasterWorkerCoroutinesProject
 import scientificmeasurement.masterworkerthreads.MasterWorkerThreadsProject
 import scientificmeasurement.masterworkervirtualthreads.MasterWorkerVirtualThreadsProject
+import java.lang.management.ManagementFactory
 
 
-object ScientificTestRunnerProject {
+object ExperimentRunner {
     @JvmStatic
     fun main(args: Array<String>) {
         require(args.size == ExperimentParams.numOfExperimentParams()) {
-            "Invalid arguments. Run with: ScientificTestRunnerProject " +
+            "Invalid arguments. Run with: ExperimentRunner " +
                 "<experiment> <latency> <rps> <timeInterval> <seed>. " +
-                "Example: ./gradlew :scientific-test-runner:runExperiment " +
+                "Example: ./gradlew :experiment-runner:runExperiment " +
                 "--args=\"fork-join-threads 10 100 60 42\""
         }
+        
+        println("Arguments: ${args.contentToString()}")
+        println("Available CPUs: ${Runtime.getRuntime().availableProcessors()}")
+        println("JVM flags: ${ManagementFactory.getRuntimeMXBean().inputArguments}")    
         
         val params = getParams(args)
         val experiment = getExperiment(params.name)

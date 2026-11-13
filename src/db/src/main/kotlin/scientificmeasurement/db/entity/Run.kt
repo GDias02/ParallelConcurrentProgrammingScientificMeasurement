@@ -4,6 +4,7 @@ import scientificmeasurement.requestgenerator.RequestMethod
 
 data class RequestResponseMetric(
     val runId: Long,    // corresponding run
+    val startTime: Long, // launch time in nanoseconds
     val threadStartupLatency: Long, // in nanoseconds
     val responseTime: Long, // in nanoseconds
     val delivered: Boolean,

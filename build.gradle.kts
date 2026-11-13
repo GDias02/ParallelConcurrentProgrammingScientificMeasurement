@@ -14,7 +14,7 @@ val benchHeapMb = (findProperty("benchHeapMb") as String?)?.toInt() ?: 4096
 val benchYoungMb = benchHeapMb / 3
 val benchCpus = (findProperty("benchCpus") as String?) ?: "4"
 
-val args = listOf(
+val myJvmArgs = listOf(
     // Collector: exactly one, never left to ergonomics
     "-XX:+UseG1GC",
     "-XX:ParallelGCThreads=$benchCpus",
@@ -57,10 +57,14 @@ subprojects {
     tasks.withType<JavaExec>().configureEach {
         minHeapSize = "${benchHeapMb}m"
         maxHeapSize = "${benchHeapMb}m"   // -Xms == -Xmx
-        jvmArgs(args)
+        jvmArgs(myJvmArgs)
         // Neutralize flags injected from the environment
         environment("JAVA_TOOL_OPTIONS", "")
         environment("JDK_JAVA_OPTIONS", "")
+
+        doFirst {
+            println("Configured JVM arguments: $myJvmArgs")
+        }
     }
 
     // Reproducible build artifacts, not that relevant
