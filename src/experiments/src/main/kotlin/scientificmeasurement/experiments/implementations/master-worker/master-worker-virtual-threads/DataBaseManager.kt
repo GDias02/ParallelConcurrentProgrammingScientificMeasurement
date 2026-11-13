@@ -10,9 +10,11 @@ class DataBaseManager(
 ) {
     private val metrics: BlockingQueue<Message> =
         LinkedBlockingQueue(minOf(chunkSize, 500))
+    // private val channel: MpscArrayQueue<Message>  = MpscArrayQueue(minOf(chunkSize, 500)) // JCTool version
 
     fun submit(metric: RequestResponseMetric) {
         metrics.put(Message.Metric(metric))
+        // channel.offer(Message.Metric(metric)) // JCTool
     }
 
     fun run() {
@@ -24,12 +26,20 @@ class DataBaseManager(
                         is Message.Metric -> batch.save(message.value)
                     }
                 }
+                
+                // If JCTools is needed | ONLY ONE THREAD CAN RUN run()
+                // val msg = channel.poll()
+                // if (msg == null) {
+                //     Thread.onSpinWait()
+                //     continue
+                // }
             }
         }
     }
 
     fun close() {
         metrics.put(Message.Close)
+        // channel.offer(Message.Close) // JCTool version
     }
 
     private sealed interface Message {

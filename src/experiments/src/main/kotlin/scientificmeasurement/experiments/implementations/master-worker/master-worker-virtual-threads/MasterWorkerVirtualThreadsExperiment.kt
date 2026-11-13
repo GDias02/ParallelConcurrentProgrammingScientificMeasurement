@@ -16,6 +16,7 @@ class MasterWorkerVirtualThreadsExperiment : MasterWorker {
     override fun run(params: ExperimentParams) {
         val randomFactor = ThreadLocalRandom.current().nextDouble()
         val nCores = Runtime.getRuntime().availableProcessors()
+
         val runId = idFromRun(randomFactor, getName(), params.latency, nCores, params.rps)
         val run = Run(
             runId,
@@ -29,19 +30,15 @@ class MasterWorkerVirtualThreadsExperiment : MasterWorker {
             params.rps,
         )
 
-        RunRepository().use { repository ->
-            repository.save(run)
-            System.gc()
-            val start = System.nanoTime()
-            Master(
-                runId,
-                params.rps,
-                params.timeInterval,
-                params.seed,
-                params.latency.toLong(),
-            ).run()
-            val end = System.nanoTime()
-            repository.updateTimes(runId, start, end)
-        }
+        val repository = RunRepository()
+        repository.save(run)
+        val master = Master( runId, params.rps, params.timeInterval, params.seed, params.latency.toLong(),)
+
+        System.gc() 
+        val start = System.nanoTime()
+        master.run()
+        val end = System.nanoTime()
+
+        repository.updateTimes(runId, start, end)
     }
 }

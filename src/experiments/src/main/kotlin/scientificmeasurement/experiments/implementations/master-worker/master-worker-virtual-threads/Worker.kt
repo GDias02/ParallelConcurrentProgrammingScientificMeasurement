@@ -17,15 +17,17 @@ class Worker(
     private val databaseManager: DataBaseManager,
     private val requestExecutor: ExecutorService,
 ) : Runnable {
-    private val requestTasks = mutableListOf<Future<*>>()
+    // private val requestTasks = mutableListOf<Future<*>>()
 
     override fun run() {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
         Pacer.paceLoop(rps, duration) {
             val request = generator.next()
+
             val startTime = System.nanoTime()
             val task = requestExecutor.submit {
                 val threadStartupLatency = System.nanoTime() - startTime
+
                 val requestStart = System.nanoTime()
                 val successful = client.send(request)
                 val responseTime = System.nanoTime() - requestStart
@@ -42,15 +44,15 @@ class Worker(
                     ),
                 )
             }
-            synchronized(requestTasks) {
-                requestTasks += task
-            }
+            // synchronized(requestTasks) {
+            //     requestTasks += task
+            // }
         }
     }
 
-    fun awaitRequests() {
-        synchronized(requestTasks) {
-            requestTasks.toList()
-        }.forEach { it.get() }
-    }
+    // fun awaitRequests() {
+    //     synchronized(requestTasks) {
+    //         requestTasks.toList()
+    //     }.forEach { it.get() }
+    // }
 }

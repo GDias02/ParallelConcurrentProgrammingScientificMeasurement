@@ -19,12 +19,11 @@ class Master(
         val workerExecutor = Executors.newVirtualThreadPerTaskExecutor()
         val requestExecutor = Executors.newVirtualThreadPerTaskExecutor()
         val databaseManager = DataBaseManager(maxOf(workerRps.toInt(), 1_000))
-        val databaseExecutor = Executors.newSingleThreadExecutor()
-
+            
         try {
-            val databaseTask = databaseExecutor.submit { databaseManager.run() }
+            val databaseTask = Thread.startVirtualThread { databaseManager.run() }
             val client = MockHttpClientFactory.newClient(latency)
-            val workerJobs = mutableListOf<Pair<Future<*>, Worker>>()
+            val workerJobs = mutableListOf<Future<*>>()
 
             repeat(numberOfWorkers) { workerIndex ->
                 val worker = Worker(
@@ -36,23 +35,18 @@ class Master(
                     databaseManager = databaseManager,
                     requestExecutor = requestExecutor,
                 )
-                workerJobs += workerExecutor.submit(worker) to worker
+                workerJobs.add(workerExecutor.submit(worker))
             }
 
-            workerJobs.forEach { (job, worker) ->
+            workerJobs.forEach { job ->
                 job.get()
-                worker.awaitRequests()
             }
             databaseManager.close()
-            databaseTask.get()
+            databaseTask.join()
         } finally {
             databaseManager.close()
             workerExecutor.shutdown()
             requestExecutor.shutdown()
-            databaseExecutor.shutdown()
-            workerExecutor.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
-            requestExecutor.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
-            databaseExecutor.awaitTermination(Long.MAX_VALUE, TimeUnit.NANOSECONDS)
         }
     }
 }
