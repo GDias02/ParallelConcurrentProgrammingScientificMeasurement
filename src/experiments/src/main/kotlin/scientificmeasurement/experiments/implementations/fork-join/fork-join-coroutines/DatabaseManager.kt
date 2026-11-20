@@ -1,0 +1,22 @@
+package scientificmeasurement.experiments.implementations.`fork-join`.`fork-join-coroutines`
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
+import scientificmeasurement.db.entity.RequestResponseMetric
+import scientificmeasurement.db.repositories.RequestResponseMetricRepository
+
+class DatabaseManager (
+    private val chunk : Int
+) {
+    val chan = Channel<RequestResponseMetric>(capacity = minOf(chunk, 500))
+
+    fun run(scope: CoroutineScope): Job = scope.launch {
+        var repository = RequestResponseMetricRepository()
+        repository.openBatch(chunk).use { batch -> 
+            for (metric in chan)
+                batch.save(metric)
+        }
+    }
+}

@@ -48,22 +48,33 @@ chmod +x ./gradlew
 
 echo "[OK] Gradle Wrapper is working."
 
-# 4. Check Python
-echo "Checking Python..."
+# 4. Make sure PowerJoular is available on PATH
+echo "Checking PowerJoular..."
 
-if ! command -v python3 &> /dev/null; then
-    echo "[ERROR] Python 3 is not installed."
+if ! command -v powerjoular &> /dev/null; then
+    echo "[ERROR] PowerJoular is not available on PATH."
+    echo "Install it from: https://github.com/joular/powerjoular/releases/tag/2.0.0-rc-1"
+    echo "It should be the deb package for amd64 with glibc 2.35"
     exit 1
 fi
 
-INSTALLED_VERSION=$(python3 --version | awk '{print $2}')
-
-if [ "$INSTALLED_VERSION" != "$PYTHON_VERSION" ]; then
-    echo "[ERROR] Expected Python $PYTHON_VERSION, found $INSTALLED_VERSION"
+if ! POWERJOULAR_VERSION_OUTPUT="$(powerjoular -v 2>&1)"; then
+    echo "[ERROR] PowerJoular version check failed."
+    echo "Output: $POWERJOULAR_VERSION_OUTPUT"
     exit 1
 fi
 
-echo "[OK] Python $PYTHON_VERSION found."
+POWERJOULAR_VERSION="$(echo "$POWERJOULAR_VERSION_OUTPUT" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*' | head -n 1)"
+
+if [ "$POWERJOULAR_VERSION" != "2.0.0" ]; then
+    echo "[ERROR] PowerJoular 2.0.0 is required."
+    echo "Detected version: ${POWERJOULAR_VERSION:-unknown}"
+    echo "Install it from: https://github.com/joular/powerjoular/releases/tag/2.0.0-rc-1"
+    echo "It should be the deb package for amd64 with glibc 2.35"
+    exit 1
+fi
+
+echo "[OK] PowerJoular 2.0.0 detected: $(command -v powerjoular)"
 
 # 5. Initialize database schema
 echo "Initializing database schema..."
@@ -72,17 +83,8 @@ echo "Initializing database schema..."
 
 echo "[OK] Database schema initialized."
 
-# 6. Populate Database
 
-echo "Populating Database"
-
-python3 ./scripts/generate_requests.py
-
-echo "[OK] concluded DB is ready for the experiments"
-
-echo "DB hash while developing: 598a3ce2afea055b656d06e18ded960f45b723943086105d8ec20218fffadc43"
-
-# 7. Success
+# Success
 echo ""
 echo "================================"
 echo "All environment checks passed!"
