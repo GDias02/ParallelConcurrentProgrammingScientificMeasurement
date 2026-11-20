@@ -17,11 +17,13 @@ import kotlin.random.Random
 class FJRoutine (
     private val runId: Long,
     private val rps: Double,
-    val nForks : AtomicInteger,
+    val nForks : Int,
+    val nForksDone : AtomicInteger,
     private val chunkSize: Double,
     private val duration: Int,
     private val seed: Int,
-    private val client: MockHttpClient
+    private val client: MockHttpClient,
+    private val dbManager : DatabaseManager
 ) {
     
     suspend  fun run (scope: CoroutineScope, params : ExperimentParams) {
@@ -40,10 +42,12 @@ class FJRoutine (
             runId,
             chunkSize, 
             nForks,
+            nForksDone,
             chunkSize,
             duration,
             rng.nextInt(),
-            client
+            client,
+            dbManager
             ).run(this, params)  
         })
         routines.add(scope.launch { 
@@ -51,10 +55,12 @@ class FJRoutine (
             runId,
             rps - chunkSize, 
             nForks,
+            nForksDone,    
             chunkSize,
             duration,
             rng.nextInt(),
-            client
+            client,
+            dbManager
             ).run(this, params)  
         })
         routines.joinAll()
@@ -62,10 +68,8 @@ class FJRoutine (
     
     suspend fun routine(scope : CoroutineScope) {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
-        val dbManager = DatabaseManager(rps.toInt())
-        val dbJob = dbManager.run(scope)
 
-        val forksLeft = nForks.decrementAndGet()
+        println("Starting Routine with ${rps}")
         Pacer.suspendingPaceLoop(rps,duration){
             val request = generator.next()
             
@@ -94,10 +98,14 @@ class FJRoutine (
                 }
             }
         }
+        println("One 'Worker' done")
 
-        delay(500L)
-        dbManager.chan.close()
-        dbJob.join()
+        if (nForksDone.incrementAndGet() >= nForks) {
+            delay(500L)
+            dbManager.chan.close()
+        } else {
+            println("Yollow ${nForksDone.get()}")    
+        }
     }
     
 

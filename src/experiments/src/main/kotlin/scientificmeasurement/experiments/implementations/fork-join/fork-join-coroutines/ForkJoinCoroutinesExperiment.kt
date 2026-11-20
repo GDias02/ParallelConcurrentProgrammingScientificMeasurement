@@ -7,6 +7,7 @@ import scientificmeasurement.db.repositories.RunRepository
 import scientificmeasurement.experiments.Experiment
 import scientificmeasurement.experiments.ExperimentParams
 import scientificmeasurement.experiments.implementations.ForkJoin
+import scientificmeasurement.experiments.implementations.`fork-join`.`fork-join-coroutines`.DatabaseManager
 import scientificmeasurement.experiments.implementations.`fork-join`.`fork-join-coroutines`.FJRoutine
 import scientificmeasurement.mockserver.MockHttpClientFactory
 import java.util.concurrent.ThreadLocalRandom
@@ -16,7 +17,7 @@ import kotlin.math.ceil
 class ForkJoinCoroutinesExperiment : ForkJoin {
     private val concurrencyModel = "fork-join"
     private val concurrencyPrimitive = "coroutines"
-    val nForks = AtomicInteger(0)
+    //val nForks = AtomicInteger(0)
     
     override fun getName(): String = "fork-join-coroutines"
 
@@ -41,16 +42,22 @@ class ForkJoinCoroutinesExperiment : ForkJoin {
         repository.save(run)
 
         val chunkSize = defineChunkSize(params)
-        nForks.set(numberOfForks(chunkSize, params))
+        //nForks.set(numberOfForks(chunkSize, params))
+        val nForks = numberOfForks(chunkSize * nCores, params)
+        val nForksDone = AtomicInteger(0)
+        val dbManager = DatabaseManager(chunkSize.toInt())
         runBlocking {
+            val dbJob = dbManager.run(this)
             val routine = FJRoutine(
                 runId,
                 params.rps.toDouble(), 
                 nForks,    
+                nForksDone,
                 chunkSize,    
                 params.timeInterval,
                 params.seed,
-                MockHttpClientFactory.newClient(params.latency.toLong())
+                MockHttpClientFactory.newClient(params.latency.toLong()),
+                dbManager
             )
             
             System.gc() // Runs Garbage Collection Before Experiment
@@ -59,6 +66,7 @@ class ForkJoinCoroutinesExperiment : ForkJoin {
             val end = System.nanoTime()
 
             repository.updateTimes(runId, start, end)
+            dbJob.join()
         }       
 
     }
