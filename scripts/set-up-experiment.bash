@@ -66,14 +66,7 @@ fi
 
 echo "[OK] Python $PYTHON_VERSION found."
 
-# 5. Initialize database schema
-echo "Initializing database schema..."
-
-./gradlew :db:initializeSchema
-
-echo "[OK] Database schema initialized."
-
-# 6. Success
+# 5. Success
 echo ""
 echo "================================"
 echo "All environment checks passed!"
