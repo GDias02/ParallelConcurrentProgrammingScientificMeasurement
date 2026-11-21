@@ -9,6 +9,8 @@ import scientificmeasurement.masterworkercoroutines.MasterWorkerCoroutinesExperi
 import scientificmeasurement.masterworkerthreads.MasterWorkerThreadsExperiment
 import scientificmeasurement.masterworkervirtualthreads.MasterWorkerVirtualThreadsExperiment
 import java.lang.management.ManagementFactory
+import java.nio.file.Files
+import java.nio.file.Path
 
 
 object ExperimentRunner {
@@ -20,6 +22,9 @@ object ExperimentRunner {
                 "Example: ./gradlew :experiment-runner:runExperiment " +
                 "--args=\"fork-join-threads 10 100 60 42\""
         }
+        writePid()
+        println("PID=" + ProcessHandle.current().pid())
+        writePid()
         
         println("Arguments: ${args.contentToString()}")
         println("Available CPUs: ${Runtime.getRuntime().availableProcessors()}")
@@ -29,7 +34,11 @@ object ExperimentRunner {
         val experiment = getExperiment(params.name)
         println("Running experiment $params.name with latency: $params.latency; rps: $params.rps; timeInterval: $params.timeInterval; seed: $params.seed")
         experiment.run(params)
+
+        println("Ending experiment")
+        clearPid()
         
+        println("[Done] - Experiment Ran Successfully")
     }
     
     
@@ -53,6 +62,20 @@ object ExperimentRunner {
             "master-worker-coroutines" -> MasterWorkerCoroutinesExperiment()
             else -> throw IllegalArgumentException("Unknown experiment module: '$name'")
         }
+    }
+    
+    private fun writePid() {
+        Files.writeString(
+            Path.of("benchmark.pid"),
+            ProcessHandle.current().pid().toString()
+        )
+    }
+    
+    private fun clearPid() {
+        Files.writeString(
+            Path.of("benchmark.pid"),
+            ""
+        )
     }
 
 }

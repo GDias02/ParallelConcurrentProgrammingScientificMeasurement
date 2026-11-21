@@ -11,6 +11,7 @@ PYTHON_VERSION="3.14.4"
 
 # 1. Create database directory
 mkdir -p "$DB_DIR"
+touch benchmark.pid
 echo "[OK] Database directory ready: $DB_DIR"
 
 # 2. Check OpenJDK
@@ -72,17 +73,7 @@ echo "Initializing database schema..."
 
 echo "[OK] Database schema initialized."
 
-# 6. Populate Database
-
-echo "Populating Database"
-
-python3 ./scripts/generate_requests.py
-
-echo "[OK] concluded DB is ready for the experiments"
-
-echo "DB hash while developing: 598a3ce2afea055b656d06e18ded960f45b723943086105d8ec20218fffadc43"
-
-# 7. Success
+# 6. Success
 echo ""
 echo "================================"
 echo "All environment checks passed!"
