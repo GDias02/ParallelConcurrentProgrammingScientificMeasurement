@@ -29,9 +29,9 @@ class Worker (
     private val dbManager : DatabaseManager
 ) {
 
-    suspend fun run(scope: CoroutineScope) {
+    suspend fun run(scope: CoroutineScope, startTime : Long) {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
-        Pacer.suspendingPaceLoop(rps, t){ i ->
+        Pacer.suspendingPaceLoop(rps, startTime, t){ i ->
             val req = generator.next() // The sequence is infinite, there's always a next
                                     // needs to be created by worker for thread safety porpuses
 

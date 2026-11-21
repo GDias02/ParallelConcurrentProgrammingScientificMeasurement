@@ -36,7 +36,7 @@ class MasterWorkerVirtualThreadsExperiment : MasterWorker {
 
         System.gc() 
         val start = System.nanoTime()
-        master.run()
+        master.run(start)
         val end = System.nanoTime()
 
         repository.updateTimes(runId, start, end)

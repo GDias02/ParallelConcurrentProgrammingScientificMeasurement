@@ -40,7 +40,7 @@ class MasterWorkerCoroutinesExperiment
             
             System.gc() // Runs Garbage Collection Before Experiment
             val start = System.nanoTime()
-            master.run(this)
+            master.run(this, start)
             val end = System.nanoTime()
 
             repository.updateTimes(runId, start, end)

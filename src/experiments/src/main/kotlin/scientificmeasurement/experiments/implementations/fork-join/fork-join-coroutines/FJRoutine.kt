@@ -26,14 +26,14 @@ class FJRoutine (
     private val dbManager : DatabaseManager
 ) {
     
-    suspend  fun run (scope: CoroutineScope, params : ExperimentParams) {
+    suspend  fun run (scope: CoroutineScope, params : ExperimentParams, startTime : Long) {
         if (rps <= chunkSize)
-            routine(scope)
+            routine(scope, startTime)
         else 
-            fork(scope, params)
+            fork(scope, params, startTime)
     }
 
-    suspend  fun fork(scope: CoroutineScope, params : ExperimentParams) {
+    suspend  fun fork(scope: CoroutineScope, params : ExperimentParams, startTime : Long) {
         val rng = Random(seed)
 
         val routines = ArrayList<Job>(2)
@@ -48,7 +48,7 @@ class FJRoutine (
             rng.nextInt(),
             client,
             dbManager
-            ).run(this, params)  
+            ).run(this, params, startTime)  
         })
         routines.add(scope.launch { 
             FJRoutine(
@@ -61,16 +61,16 @@ class FJRoutine (
             rng.nextInt(),
             client,
             dbManager
-            ).run(this, params)  
+            ).run(this, params, startTime)  
         })
         routines.joinAll()
     }
     
-    suspend fun routine(scope : CoroutineScope) {
+    suspend fun routine(scope : CoroutineScope, startTime : Long) {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
 
-        println("Starting Routine with ${rps}")
-        Pacer.suspendingPaceLoop(rps,duration){
+        //println("Starting Routine with ${rps}")
+        Pacer.suspendingPaceLoop(rps, startTime, duration){
             val request = generator.next()
             
             val startTime = System.nanoTime()
@@ -81,31 +81,31 @@ class FJRoutine (
                 val successful = client.send(request)
                 val responseTime = System.nanoTime() - requestStart
             
-                val metric = RequestResponseMetric(
-                    runId,
-                    startTime,
-                    threadStartupLatency,
-                    responseTime,
-                    delivered = successful != null,
-                    successful = successful != null && successful,
-                    request.method
-                )
-            
                 try {
-                    dbManager.chan.send(metric)
+                    dbManager.chan.send(
+                        RequestResponseMetric(
+                        runId,
+                        startTime,
+                        threadStartupLatency,
+                        responseTime,
+                        delivered = successful != null,
+                        successful = successful != null && successful,
+                        request.method
+                        )
+                    )
                 } catch (_: ClosedSendChannelException) {
                     // pass
                 }
             }
         }
-        println("One 'Worker' done")
+        //println("One 'Worker' done")
 
-        if (nForksDone.incrementAndGet() >= nForks) {
-            delay(500L)
-            dbManager.chan.close()
-        } else {
-            println("Yollow ${nForksDone.get()}")    
-        }
+        //if (nForksDone.incrementAndGet() >= nForks) {
+        //    delay(500L)
+        //    dbManager.chan.close()
+        //} else {
+        //    println("Yollow ${nForksDone.get()}")    
+        //}
     }
     
 

@@ -14,7 +14,7 @@ class Master (
     private val latency: Long,
 ){
 
-    suspend fun run(scope: CoroutineScope) {
+    suspend fun run(scope: CoroutineScope, startTime: Long) {
         val numberOfWorkers = Runtime.getRuntime().availableProcessors()
         val chunkSize = rps.toDouble() / numberOfWorkers
         val client = MockHttpClientFactory.newSuspendingClient(latency)
@@ -31,7 +31,7 @@ class Master (
                     seed = seed + workerIndex,
                     client = client,
                     dbManager = dbManager,
-                ).run(this)
+                ).run(this, startTime)
             }
         }
 

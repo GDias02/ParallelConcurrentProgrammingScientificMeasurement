@@ -13,7 +13,7 @@ class Master(
     private val seed: Int,
     private val latency: Long,
 ) {
-    fun run() {
+    fun run(startTime : Long) {
         val numberOfWorkers = Runtime.getRuntime().availableProcessors()
         val workerRps = rps.toDouble() / numberOfWorkers
         val workerExecutor = Executors.newVirtualThreadPerTaskExecutor()
@@ -34,6 +34,7 @@ class Master(
                     client = client,
                     databaseManager = databaseManager,
                     requestExecutor = requestExecutor,
+                    startTime
                 )
                 workerJobs.add(workerExecutor.submit(worker))
             }

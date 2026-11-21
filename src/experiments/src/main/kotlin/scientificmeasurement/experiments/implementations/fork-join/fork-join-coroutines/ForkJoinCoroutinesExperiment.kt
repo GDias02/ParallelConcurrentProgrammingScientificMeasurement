@@ -45,7 +45,7 @@ class ForkJoinCoroutinesExperiment : ForkJoin {
         //nForks.set(numberOfForks(chunkSize, params))
         val nForks = numberOfForks(chunkSize * nCores, params)
         val nForksDone = AtomicInteger(0)
-        val dbManager = DatabaseManager(chunkSize.toInt())
+        val dbManager = DatabaseManager(maxOf(chunkSize.toInt(), 1_000))
         runBlocking {
             val dbJob = dbManager.run(this)
             val routine = FJRoutine(
@@ -62,10 +62,11 @@ class ForkJoinCoroutinesExperiment : ForkJoin {
             
             System.gc() // Runs Garbage Collection Before Experiment
             val start = System.nanoTime()
-            routine.run(this, params)
+            routine.run(this, params, start)
             val end = System.nanoTime()
 
             repository.updateTimes(runId, start, end)
+            dbManager.chan.close()
             dbJob.join()
         }       
 

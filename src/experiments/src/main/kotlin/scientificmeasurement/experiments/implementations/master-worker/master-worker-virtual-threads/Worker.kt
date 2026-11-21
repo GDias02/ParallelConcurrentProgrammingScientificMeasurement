@@ -16,12 +16,13 @@ class Worker(
     private val client: MockHttpClient,
     private val databaseManager: DataBaseManager,
     private val requestExecutor: ExecutorService,
+    private val startTime : Long
 ) : Runnable {
     // private val requestTasks = mutableListOf<Future<*>>()
 
     override fun run() {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
-        Pacer.paceLoop(rps, duration) {
+        Pacer.paceLoop(rps, startTime, duration) {
             val request = generator.next()
 
             val startTime = System.nanoTime()
