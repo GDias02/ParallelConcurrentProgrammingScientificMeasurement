@@ -6,8 +6,16 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-DB_DIR="./db"
-PYTHON_VERSION="3.14.4"
+if [[ -f "$PROJECT_ROOT/.env" ]]; then
+    source "$PROJECT_ROOT/.env"
+else
+    echo "[ERROR] .env file not found: $PROJECT_ROOT/.env"
+    exit 1
+fi
+
+DB_DIR="${DB_DIR:-./db}"
+DB_POST_PROCESSED="${DB_POST_PROCESSED:-$DB_DIR/processed_experiment_data.db}"
+PYTHON_VERSION="${PYTHON_VERSION:-3.14.4}"
 
 # 1. Create database directory
 mkdir -p "$DB_DIR"
@@ -66,7 +74,14 @@ fi
 
 echo "[OK] Python $PYTHON_VERSION found."
 
-# 5. Success
+# 5. Initialize post-processed database
+echo "Initializing post-processed database..."
+
+./gradlew :db:initializeSchema --args="jdbc:sqlite:$DB_POST_PROCESSED"
+
+echo "[OK] Post-processed database initialized: $DB_POST_PROCESSED"
+
+# 6. Success
 echo ""
 echo "================================"
 echo "All environment checks passed!"

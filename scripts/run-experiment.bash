@@ -6,9 +6,6 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-DATABASE="./db/scientificmeasurement.db"
-POST_PROCESSING="./scripts/post_experiment_data_processing.py"
-
 # Terminal colors
 BLUE='\033[1;34m'
 GREEN='\033[1;32m'
@@ -33,38 +30,29 @@ error() {
     printf "${RED}[ERROR]${RESET} %b\n" "$1" >&2
 }
 
+if [[ -f "$PROJECT_ROOT/.env" ]]; then
+    source "$PROJECT_ROOT/.env"
+else
+    error ".env file not found: $PROJECT_ROOT/.env"
+    exit 1
+fi
+
+DATABASE="${DATABASE:-./db/scientificmeasurement.db}"
+PROCESSED_DATABASE="${DB_POST_PROCESSED:-./db/processed_experiment_data.db}"
+POST_PROCESSING="${POST_PROCESSING:-./scripts/post_experiment_data_processing.py}"
+export DATABASE
+export POST_PROCESSING
+export DURATION_SECONDS
+export NUMBER_OF_RUNS
+export HEAP_MB
+export SEED
+
 # Predefined experiment values
 # Add or remove values from these arrays to change the run matrix.
-EXPERIMENT_NAMES=(
-    "fork-join-threads"
-    "fork-join-virtual-threads"
-    "fork-join-coroutines"
-    "master-worker-threads"
-    "master-worker-virtual-threads"
-    "master-worker-coroutines"
-)
-LATENCY_VALUES_MS=(
-    0
-    10
-    50
-)
-RPS_VALUES=(
-    100
-    1000
-    10000
-    50000
-)
-CPU_CORE_VALUES=(
-    1
-    2
-    4
-    8
-)
-# Quality of life, not meant to cycle through them:
-NUMBER_OF_RUNS=30
-HEAP_MB=4096 # Only 4GB max
-DURATION_SECONDS=50
-SEED=57163
+read -r -a EXPERIMENT_NAMES <<< "${EXPERIMENT_NAMES:-}"
+read -r -a LATENCY_VALUES_MS <<< "${LATENCY_VALUES_MS:-}"
+read -r -a RPS_VALUES <<< "${RPS_VALUES:-}"
+read -r -a CPU_CORE_VALUES <<< "${CPU_CORE_VALUES:-}"
 
 # ============================
 # Database preparation
@@ -85,7 +73,9 @@ reset_database() {
 process_experiment_data() {
     info "Running post-experiment data processing"
     python3 "$POST_PROCESSING" \
-        --source-database "$DATABASE"
+        --source-database "$DATABASE" \
+        --output-database "$PROCESSED_DATABASE" \
+        --duration-seconds "$DURATION_SECONDS"
 }
 
 # ============================
