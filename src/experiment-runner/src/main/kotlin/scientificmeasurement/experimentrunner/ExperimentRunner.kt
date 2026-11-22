@@ -22,9 +22,10 @@ object ExperimentRunner {
                 "Example: ./gradlew :experiment-runner:runExperiment " +
                 "--args=\"fork-join-threads 10 100 60 42\""
         }
-        writePid()
+        
         println("PID=" + ProcessHandle.current().pid())
         writePid()
+        Thread.sleep(500) // Waits 1 sec so powerjoular can get the pid
         
         println("Arguments: ${args.contentToString()}")
         println("Available CPUs: ${Runtime.getRuntime().availableProcessors()}")

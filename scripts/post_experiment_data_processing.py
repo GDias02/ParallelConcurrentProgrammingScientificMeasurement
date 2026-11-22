@@ -1,4 +1,5 @@
 import argparse
+import csv
 import os
 import sqlite3
 from pathlib import Path
@@ -71,17 +72,134 @@ def transfer_data(
         output.commit()
 
 
+def find_power_metrics_csv(
+    power_metrics_directory: Path,
+) -> Path | None:
+    candidates = list(power_metrics_directory.glob("power-metrics-*.csv"))
+    if not candidates:
+        return None
+
+    return max(candidates, key=lambda p: (len(p.name), p.stat().st_mtime, p.name))
+
+
+def transfer_power_metrics(
+    output_database: Path,
+    run_id: int,
+    power_metrics_directory: Path,
+) -> int:
+    power_metrics_csv = find_power_metrics_csv(
+        power_metrics_directory,
+    )
+    if power_metrics_csv is None:
+        raise RuntimeError(
+            f"No power metrics CSV found in {power_metrics_directory}"
+        )
+
+    with power_metrics_csv.open("r", newline="", encoding="utf-8-sig") as csv_file:
+        reader = csv.DictReader(csv_file)
+        if reader.fieldnames is None:
+            raise RuntimeError(f"Power metrics CSV has no header: {power_metrics_csv}")
+
+        def normalize(column: str) -> str:
+            return "".join(character.lower() for character in column if character.isalnum())
+
+        columns = {normalize(column): column for column in reader.fieldnames}
+        timestamp_column = next(
+            (columns[name] for name in ("timestamp", "time") if name in columns),
+            None,
+        )
+        cpu_usage_column = next(
+            (
+                columns[name]
+                for name in ("cpuusage", "cpuutilization", "cpuutilisation")
+                if name in columns
+            ),
+            None,
+        )
+        cpu_power_column = next(
+            (columns[name] for name in ("cpupower", "power") if name in columns),
+            None,
+        )
+
+        missing_columns = [
+            name
+            for name, column in (
+                ("Timestamp", timestamp_column),
+                ("CPU Usage", cpu_usage_column),
+                ("CPU Power", cpu_power_column),
+            )
+            if column is None
+        ]
+        if missing_columns:
+            raise RuntimeError(
+                f"Power metrics CSV {power_metrics_csv} is missing columns: "
+                f"{', '.join(missing_columns)}"
+            )
+
+        rows = list(reader)
+        if rows:
+            rows = rows[:-1]
+
+        power_metrics = [
+            (
+                run_id,
+                row[timestamp_column].strip(),
+                float(row[cpu_usage_column]),
+                float(row[cpu_power_column]),
+            )
+            for row in rows
+        ]
+
+    with sqlite3.connect(output_database) as output:
+        output.execute(
+            """
+            CREATE TABLE IF NOT EXISTS power_metrics (
+                run_id BIGINT NOT NULL,
+                timestamp TEXT NOT NULL,
+                cpu_usage REAL NOT NULL,
+                cpu_power REAL NOT NULL,
+                FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+            )
+            """,
+        )
+        output.execute("DELETE FROM power_metrics WHERE run_id = ?", (run_id,))
+        output.executemany(
+            """
+            INSERT INTO power_metrics (run_id, timestamp, cpu_usage, cpu_power)
+            VALUES (?, ?, ?, ?)
+            """,
+            power_metrics,
+        )
+        output.commit()
+
+    for csv_path in power_metrics_directory.glob("power-metrics-*.csv"):
+        csv_path.unlink()
+
+    return len(power_metrics)
+
+
 def process_experiment_data(
     source_database: Path,
     output_database: Path,
     duration_seconds: int,
+    power_metrics_directory: Path = Path("db"),
 ) -> None:
     run_id = clean_data(source_database, duration_seconds)
     transfer_data(source_database, output_database, run_id)
+    power_metrics_count = transfer_power_metrics(
+        output_database,
+        run_id,
+        power_metrics_directory
+    )
     print(
         f"[OK] Processed run {run_id}: deleted out-of-range metrics "
         f"and transferred data to {output_database}"
     )
+    if power_metrics_count:
+        print(
+            f"[OK] Transferred {power_metrics_count} power metrics "
+            f"for run {run_id}"
+        )
 
 
 def parse_args() -> argparse.Namespace:
@@ -103,6 +221,11 @@ def parse_args() -> argparse.Namespace:
         type=int,
         default=int(os.environ.get("DURATION_SECONDS", "50")),
     )
+    parser.add_argument(
+        "--power-metrics-directory",
+        type=Path,
+        default=Path("db"),
+    )
     return parser.parse_args()
 
 
@@ -112,6 +235,7 @@ def main() -> None:
         args.source_database,
         args.output_database,
         args.duration_seconds,
+        args.power_metrics_directory,
     )
 
 

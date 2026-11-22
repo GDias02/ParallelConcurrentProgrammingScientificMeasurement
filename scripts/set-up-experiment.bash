@@ -19,7 +19,6 @@ PYTHON_VERSION="${PYTHON_VERSION:-3.14.4}"
 
 # 1. Create database directory
 mkdir -p "$DB_DIR"
-touch benchmark.pid
 echo "[OK] Database directory ready: $DB_DIR"
 
 # 2. Check OpenJDK
@@ -81,7 +80,16 @@ echo "Initializing post-processed database..."
 
 echo "[OK] Post-processed database initialized: $DB_POST_PROCESSED"
 
-# 6. Success
+# 6. Authenticate sudo and run quick experiment
+echo "Authenticating sudo..."
+sudo -v
+echo "[OK] Sudo authentication ready."
+
+echo "Running quick experiment..."
+./scripts/run-experiment.bash quick
+echo "[OK] Quick experiment completed. Cache built."
+
+# 7. Success
 echo ""
 echo "================================"
 echo "All environment checks passed!"

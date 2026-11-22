@@ -39,6 +39,7 @@ fi
 
 DATABASE="${DATABASE:-./db/scientificmeasurement.db}"
 PROCESSED_DATABASE="${DB_POST_PROCESSED:-./db/processed_experiment_data.db}"
+BACKUP_DATABASE="${DB_BACKUP:-./db/backup.db}"
 POST_PROCESSING="${POST_PROCESSING:-./scripts/post_experiment_data_processing.py}"
 export DATABASE
 export POST_PROCESSING
@@ -78,9 +79,35 @@ process_experiment_data() {
         --duration-seconds "$DURATION_SECONDS"
 }
 
+backup_processed_database() {
+    info "Backing up processed experiment data"
+    cp "$PROCESSED_DATABASE" "$BACKUP_DATABASE"
+    success "Processed database backed up to $BACKUP_DATABASE"
+}
+
 # ============================
 # Core experiment execution
 # ============================
+
+monitor_power() {
+    local experiment_name="$1"
+    local latency_ms="$2"
+    local rps="$3"
+    local duration_seconds="$4"
+    local iter="$5"
+    local pid_file="benchmark.pid"
+
+    # Wait for the app to write its PID (it may not exist yet)
+    while [ ! -s "$pid_file" ]; do
+        sleep 0.1
+    done
+
+    local pid
+    pid="$(cat "$pid_file")"
+
+    exec sudo powerjoular -p "$pid" \
+        -f "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
+}
 
 run_experiment_once() {
     local experiment_name="$1"
@@ -90,8 +117,15 @@ run_experiment_once() {
     local seed="$5"
     local cpu_cores="$6"
     local heap_mb="$7"
+    local iter="$8"
+    local power_pid=""
 
-    reset_database
+    if [[ "$iter" != "-1" ]]; then
+        reset_database
+
+        monitor_power "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
+        power_pid=$!
+    fi
 
     info "Running ${CYAN}$experiment_name${RESET} (latency=${latency_ms}ms rps=$rps duration=${duration_seconds}s seed=$seed cores=$cpu_cores)"
     ./gradlew --no-daemon \
@@ -100,7 +134,12 @@ run_experiment_once() {
         :experiment-runner:runExperiment \
         --args="$experiment_name $latency_ms $rps $duration_seconds $seed"
 
-    process_experiment_data
+    if [[ -n "$power_pid" ]]; then
+        sudo kill -INT "$power_pid" 2>/dev/null
+        wait "$power_pid" 2>/dev/null
+
+        process_experiment_data
+    fi
 }
 
 # ============================
@@ -116,7 +155,7 @@ run_experiment_matrix() {
                         info "Run ${CYAN}$run_number${RESET}/${NUMBER_OF_RUNS}"
                         run_experiment_once \
                             "$experiment_name" "$latency_ms" "$rps" \
-                            "$DURATION_SECONDS" "$SEED" "$cpu_cores" "$HEAP_MB"
+                            "$DURATION_SECONDS" "$SEED" "$cpu_cores" "$HEAP_MB" "$run_number"
                     done
                 done
             done
@@ -125,7 +164,39 @@ run_experiment_matrix() {
 }
 
 # ============================
+# Quick experiment test
+# ============================
+
+run_quick_test() {
+    local duration_seconds=5
+    local latency_ms="${LATENCY_VALUES_MS[0]}"
+    local rps="${RPS_VALUES[0]}"
+    local cpu_cores="${CPU_CORE_VALUES[0]}"
+
+    export DURATION_SECONDS="$duration_seconds"
+
+    for experiment_name in "${EXPERIMENT_NAMES[@]}"; do
+        info "Quick test: ${CYAN}$experiment_name${RESET} (10 seconds)"
+        run_experiment_once \
+            "$experiment_name" "$latency_ms" "$rps" \
+            "$duration_seconds" "$SEED" "$cpu_cores" "$HEAP_MB" -1
+    done
+}
+
+# ============================
 # Entry point
 # ============================
 
-run_experiment_matrix
+case "${1:-full}" in
+    quick|test)
+        run_quick_test
+        ;;
+    full)
+        run_experiment_matrix
+        backup_processed_database
+        ;;
+    *)
+        error "Usage: $0 {full|quick}"
+        exit 1
+        ;;
+esac
