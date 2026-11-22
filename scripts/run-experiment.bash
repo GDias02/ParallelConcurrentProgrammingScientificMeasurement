@@ -2,10 +2,6 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
-cd "$PROJECT_ROOT"
-
 # Terminal colors
 BLUE='\033[1;34m'
 GREEN='\033[1;32m'
@@ -30,8 +26,8 @@ error() {
     printf "${RED}[ERROR]${RESET} %b\n" "$1" >&2
 }
 
-if [[ -f "$PROJECT_ROOT/.env" ]]; then
-    source "$PROJECT_ROOT/.env"
+if [[ -f ".env" ]]; then
+    source ".env"
 else
     error ".env file not found: $PROJECT_ROOT/.env"
     exit 1
@@ -47,6 +43,37 @@ export DURATION_SECONDS
 export NUMBER_OF_RUNS
 export HEAP_MB
 export SEED
+
+PID_FILE="benchmark.pid"
+POWER_MONITOR_PID=""
+MEMORY_MONITOR_PID=""
+
+stop_monitors() {
+    local status=0
+
+    if [[ -n "$POWER_MONITOR_PID" ]]; then
+        sudo kill -INT "$POWER_MONITOR_PID" 2>/dev/null || true
+        wait "$POWER_MONITOR_PID" 2>/dev/null || status=$?
+        POWER_MONITOR_PID=""
+    fi
+
+    if [[ -n "$MEMORY_MONITOR_PID" ]]; then
+        kill -INT "$MEMORY_MONITOR_PID" 2>/dev/null || true
+        wait "$MEMORY_MONITOR_PID" 2>/dev/null || status=$?
+        MEMORY_MONITOR_PID=""
+    fi
+
+    : > "$PID_FILE" 2>/dev/null || true
+    return 0
+}
+
+cleanup_on_exit() {
+    stop_monitors
+}
+
+trap cleanup_on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Predefined experiment values
 # Add or remove values from these arrays to change the run matrix.
@@ -71,14 +98,6 @@ reset_database() {
 # Post-experiment processing
 # ============================
 
-process_experiment_data() {
-    info "Running post-experiment data processing"
-    python3 "$POST_PROCESSING" \
-        --source-database "$DATABASE" \
-        --output-database "$PROCESSED_DATABASE" \
-        --duration-seconds "$DURATION_SECONDS"
-}
-
 backup_processed_database() {
     info "Backing up processed experiment data"
     cp "$PROCESSED_DATABASE" "$BACKUP_DATABASE"
@@ -89,27 +108,44 @@ backup_processed_database() {
 # Core experiment execution
 # ============================
 
+wait_for_pid() {
+    local timeout_seconds="${1:-30}"
+    local elapsed=0
+
+    while (( elapsed < timeout_seconds * 10 )); do
+        if [[ -s "$PID_FILE" ]]; then
+            local pid
+            pid="$(tr -d '[:space:]' < "$PID_FILE")"
+            if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+                printf '%s' "$pid"
+                return 0
+            fi
+        fi
+        sleep 0.1
+        ((elapsed++))
+    done
+
+    error "Timed out waiting for the experiment PID in $PID_FILE"
+    return 1
+}
+
 monitor_memory_consumption() {
     local experiment_name="$1"
     local latency_ms="$2"
     local rps="$3"
     local duration_seconds="$4"
     local iter="$5"
-    local pid_file="benchmark.pid"
-
-    # Wait for the app to write its PID (it may not exist yet)
-    while [ ! -s "$pid_file" ]; do
-        sleep 0.1
-    done
-
     local pid
-    pid="$(cat "$pid_file")"
 
-    output_file="db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
+    pid="$(wait_for_pid)" || exit 1
+
+    local output_file="db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
     echo "hora,rss_kb" > "$output_file"
-    
+
     while kill -0 "$pid" 2>/dev/null; do
-        echo "$(date +%H:%M:%S),$(ps -o rss= -p "$pid")" >> "$output_file"
+        local rss
+        rss="$(ps -o rss= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+        [[ -n "$rss" ]] && echo "$(date +%H:%M:%S),$rss" >> "$output_file"
         sleep 0.5
     done
 }
@@ -120,15 +156,9 @@ monitor_power() {
     local rps="$3"
     local duration_seconds="$4"
     local iter="$5"
-    local pid_file="benchmark.pid"
-
-    # Wait for the app to write its PID (it may not exist yet)
-    while [ ! -s "$pid_file" ]; do
-        sleep 0.1
-    done
-
     local pid
-    pid="$(cat "$pid_file")"
+
+    pid="$(wait_for_pid)" || exit 1
 
     exec sudo powerjoular -p "$pid" \
         -f "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
@@ -143,16 +173,20 @@ run_experiment_once() {
     local cpu_cores="$6"
     local heap_mb="$7"
     local iter="$8"
-    local power_pid=""
 
     if [[ "$iter" != "-1" ]]; then
         reset_database
 
+        : > "$PID_FILE"
+        rm -f \
+            "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv" \
+            "db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
+
         monitor_power "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
-        power_pid=$!
+        POWER_MONITOR_PID=$!
 
         monitor_memory_consumption "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
-        memory_pid=$!
+        MEMORY_MONITOR_PID=$!
     fi
 
     info "Running ${CYAN}$experiment_name${RESET} (latency=${latency_ms}ms rps=$rps duration=${duration_seconds}s seed=$seed cores=$cpu_cores)"
@@ -162,14 +196,15 @@ run_experiment_once() {
         :experiment-runner:runExperiment \
         --args="$experiment_name $latency_ms $rps $duration_seconds $seed"
 
-    if [[ -n "$power_pid" ]]; then
-        sudo kill -INT "$power_pid" 2>/dev/null
-        wait "$power_pid" 2>/dev/null
+    if [[ "$iter" != "-1" ]]; then
+        stop_monitors
 
-        sudo kill -INT "$memory_pid" 2>/dev/null
-        wait "$memory_pid" 2>/dev/null
-
-        process_experiment_data
+        python3 "$POST_PROCESSING" \
+            --source-database "$DATABASE" \
+            --output-database "$PROCESSED_DATABASE" \
+            --duration-seconds "$DURATION_SECONDS" \
+            --power-metrics-file "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv" \
+            --memory-metrics-file "db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
     fi
 }
 

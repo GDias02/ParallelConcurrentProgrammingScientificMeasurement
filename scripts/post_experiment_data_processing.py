@@ -60,6 +60,10 @@ def transfer_data(
             """,
             runs,
         )
+        output.execute(
+            "DELETE FROM request_response_metrics WHERE run_id = ?",
+            (run_id,),
+        )
         output.executemany(
             """
             INSERT INTO request_response_metrics (
@@ -72,28 +76,15 @@ def transfer_data(
         output.commit()
 
 
-def find_power_metrics_csv(
-    power_metrics_directory: Path,
-) -> Path | None:
-    candidates = list(power_metrics_directory.glob("power-metrics-*.csv"))
-    if not candidates:
-        return None
-
-    return max(candidates, key=lambda p: (len(p.name), p.stat().st_mtime, p.name))
-
-
 def transfer_power_metrics(
     output_database: Path,
     run_id: int,
-    power_metrics_directory: Path,
+    power_metrics_file: Path,
 ) -> int:
-    power_metrics_csv = find_power_metrics_csv(
-        power_metrics_directory,
-    )
-    if power_metrics_csv is None:
-        raise RuntimeError(
-            f"No power metrics CSV found in {power_metrics_directory}"
-        )
+    if not power_metrics_file.is_file():
+        raise RuntimeError(f"No power metrics CSV found: {power_metrics_file}")
+
+    power_metrics_csv = power_metrics_file
 
     with power_metrics_csv.open("r", newline="", encoding="utf-8-sig") as csv_file:
         reader = csv.DictReader(csv_file)
@@ -172,36 +163,19 @@ def transfer_power_metrics(
         )
         output.commit()
 
-    for csv_path in power_metrics_directory.glob("power-metrics-*.csv"):
-        csv_path.unlink()
-
+    power_metrics_csv.unlink()
     return len(power_metrics)
-
-
-def find_memory_consumption_csv(
-    memory_metrics_directory: Path,
-) -> Path | None:
-    candidates = list(
-        memory_metrics_directory.glob("memory-consumption-*.csv")
-    )
-    if not candidates:
-        return None
-
-    return max(candidates, key=lambda p: (len(p.name), p.stat().st_mtime, p.name))
 
 
 def transfer_memory_consumption(
     output_database: Path,
     run_id: int,
-    memory_metrics_directory: Path,
+    memory_metrics_file: Path,
 ) -> int:
-    memory_consumption_csv = find_memory_consumption_csv(
-        memory_metrics_directory,
-    )
-    if memory_consumption_csv is None:
-        raise RuntimeError(
-            f"No memory consumption CSV found in {memory_metrics_directory}"
-        )
+    if not memory_metrics_file.is_file():
+        raise RuntimeError(f"No memory consumption CSV found: {memory_metrics_file}")
+
+    memory_consumption_csv = memory_metrics_file
 
     with memory_consumption_csv.open(
         "r", newline="", encoding="utf-8-sig"
@@ -282,11 +256,6 @@ def transfer_memory_consumption(
         )
         output.commit()
 
-    for csv_path in memory_metrics_directory.glob(
-        "memory-consumption-*.csv"
-    ):
-        csv_path.unlink()
-
     return len(memory_consumption)
 
 
@@ -294,23 +263,20 @@ def process_experiment_data(
     source_database: Path,
     output_database: Path,
     duration_seconds: int,
-    power_metrics_directory: Path = Path("db"),
-    memory_metrics_directory: Path | None = None,
+    power_metrics_file: Path,
+    memory_metrics_file: Path,
 ) -> None:
-    if memory_metrics_directory is None:
-        memory_metrics_directory = power_metrics_directory
-
     run_id = clean_data(source_database, duration_seconds)
     transfer_data(source_database, output_database, run_id)
     power_metrics_count = transfer_power_metrics(
         output_database,
         run_id,
-        power_metrics_directory
+        power_metrics_file,
     )
-    memory_consumption_count = transfer_memory_consumption(
+    memory_metrics_count = transfer_memory_consumption(
         output_database,
         run_id,
-        memory_metrics_directory,
+        memory_metrics_file,
     )
     print(
         f"[OK] Processed run {run_id}: deleted out-of-range metrics "
@@ -321,9 +287,9 @@ def process_experiment_data(
             f"[OK] Transferred {power_metrics_count} power metrics "
             f"for run {run_id}"
         )
-    if memory_consumption_count:
+    if memory_metrics_count:
         print(
-            f"[OK] Transferred {memory_consumption_count} memory "
+            f"[OK] Transferred {memory_metrics_count} memory "
             f"consumption samples for run {run_id}"
         )
 
@@ -348,26 +314,29 @@ def parse_args() -> argparse.Namespace:
         default=int(os.environ.get("DURATION_SECONDS", "50")),
     )
     parser.add_argument(
-        "--power-metrics-directory",
+        "--power-metrics-file",
         type=Path,
-        default=Path("db"),
     )
     parser.add_argument(
-        "--memory-metrics-directory",
+        "--memory-metrics-file",
         type=Path,
-        default=None,
     )
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    if args.power_metrics_file is None or args.memory_metrics_file is None:
+        raise RuntimeError(
+            "Both --power-metrics-file and --memory-metrics-file are required"
+        )
+
     process_experiment_data(
         args.source_database,
         args.output_database,
         args.duration_seconds,
-        args.power_metrics_directory,
-        args.memory_metrics_directory,
+        args.power_metrics_file,
+        args.memory_metrics_file,
     )
 
 
