@@ -1,4 +1,5 @@
 #!/bin/bash
+chmod +x run.sh scripts/*.bash
 
 set -e
 
@@ -80,14 +81,61 @@ echo "Initializing post-processed database..."
 
 echo "[OK] Post-processed database initialized: $DB_POST_PROCESSED"
 
-# 6. Authenticate sudo and run quick experiment
-echo "Authenticating sudo..."
+# 6. Check PowerJoular and authenticate sudo
+echo "Checking PowerJoular..."
+
+if ! command -v powerjoular >/dev/null 2>&1; then
+    echo "[ERROR] PowerJoular is not installed."
+    exit 1
+fi
+
+if ! POWERJOULAR_VERSION_OUTPUT="$(powerjoular -v 2>&1)"; then
+    echo "[ERROR] Could not determine the PowerJoular version."
+    exit 1
+fi
+
+if [[ ! "$POWERJOULAR_VERSION_OUTPUT" =~ ^[[:space:]]*2\.0\.0[[:space:]]*$ ]]; then
+    echo "[ERROR] PowerJoular 2.0.0 is required."
+    echo "Detected: ${POWERJOULAR_VERSION_OUTPUT:-unknown}"
+    exit 1
+fi
+
+echo "[OK] PowerJoular 2.0.0 found."
+echo "Authenticating sudo for PowerJoular..."
+echo "(This is needed to run PowerJoular in the background)"
 sudo -v
 echo "[OK] Sudo authentication ready."
 
+
+# 7. Have Gradle 
 echo "Running quick experiment..."
 ./scripts/run-experiment.bash quick
-echo "[OK] Quick experiment completed. Cache built."
+echo "[OK] Quick experiment completed."
+
+# 8. User actions
+echo "The orginical benchmark was ran with the following parameters"
+echo "-------------------------"
+echo "- Power Mode: Performance"
+echo "- Screen Blank: Never"
+echo "- Automatic Suspend: Off"
+echo "-------------------------"
+echo "- All comunications turned off (Wifi or Ethernet, Bluetooth...)"
+echo "-------------------------"
+echo "- No background processes/apps running (the only ones being: )"
+echo "- App Updates (snap)"
+echo "- Events and Tasks Reminders"
+echo "- GNOME shell"
+echo "- System Processes"
+echo "- Term"
+echo "-------------------------"
+echo "You shouldn't touch the computer during the experiment" 
+echo "The Experiment takes about a day and a half (36h) to run"
+echo "-------------------------"
+echo "In order to ensure reproducible results, the above parameters"
+echo "should be configured in the same way as in your computer"
+echo "-------------------------"
+read -r -p "After ensuring all parameters above were met, press enter to continue or [Ctrl-C] to stop execution" 
+
 
 # 7. Success
 echo ""

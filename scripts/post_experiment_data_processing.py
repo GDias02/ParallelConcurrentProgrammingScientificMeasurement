@@ -178,18 +178,139 @@ def transfer_power_metrics(
     return len(power_metrics)
 
 
+def find_memory_consumption_csv(
+    memory_metrics_directory: Path,
+) -> Path | None:
+    candidates = list(
+        memory_metrics_directory.glob("memory-consumption-*.csv")
+    )
+    if not candidates:
+        return None
+
+    return max(candidates, key=lambda p: (len(p.name), p.stat().st_mtime, p.name))
+
+
+def transfer_memory_consumption(
+    output_database: Path,
+    run_id: int,
+    memory_metrics_directory: Path,
+) -> int:
+    memory_consumption_csv = find_memory_consumption_csv(
+        memory_metrics_directory,
+    )
+    if memory_consumption_csv is None:
+        raise RuntimeError(
+            f"No memory consumption CSV found in {memory_metrics_directory}"
+        )
+
+    with memory_consumption_csv.open(
+        "r", newline="", encoding="utf-8-sig"
+    ) as csv_file:
+        reader = csv.DictReader(csv_file)
+        if reader.fieldnames is None:
+            raise RuntimeError(
+                f"Memory consumption CSV has no header: "
+                f"{memory_consumption_csv}"
+            )
+
+        def normalize(column: str) -> str:
+            return "".join(
+                character.lower()
+                for character in column
+                if character.isalnum()
+            )
+
+        columns = {normalize(column): column for column in reader.fieldnames}
+        hour_column = next(
+            (columns[name] for name in ("hora", "time", "timestamp") if name in columns),
+            None,
+        )
+        rss_column = next(
+            (
+                columns[name]
+                for name in ("rsskb", "rss")
+                if name in columns
+            ),
+            None,
+        )
+
+        missing_columns = [
+            name
+            for name, column in (
+                ("hora", hour_column),
+                ("rss_kb", rss_column),
+            )
+            if column is None
+        ]
+        if missing_columns:
+            raise RuntimeError(
+                f"Memory consumption CSV {memory_consumption_csv} "
+                f"is missing columns: {', '.join(missing_columns)}"
+            )
+
+        memory_consumption = [
+            (
+                run_id,
+                row[hour_column].strip(),
+                int(row[rss_column].strip()),
+            )
+            for row in reader
+            if row[hour_column].strip() and row[rss_column].strip()
+        ]
+
+    with sqlite3.connect(output_database) as output:
+        output.execute(
+            """
+            CREATE TABLE IF NOT EXISTS energy_consumption (
+                run_id BIGINT NOT NULL,
+                hora TEXT NOT NULL,
+                rss_kb INTEGER NOT NULL,
+                FOREIGN KEY (run_id) REFERENCES runs(id) ON DELETE CASCADE
+            )
+            """,
+        )
+        output.execute(
+            "DELETE FROM energy_consumption WHERE run_id = ?",
+            (run_id,),
+        )
+        output.executemany(
+            """
+            INSERT INTO energy_consumption (run_id, hora, rss_kb)
+            VALUES (?, ?, ?)
+            """,
+            memory_consumption,
+        )
+        output.commit()
+
+    for csv_path in memory_metrics_directory.glob(
+        "memory-consumption-*.csv"
+    ):
+        csv_path.unlink()
+
+    return len(memory_consumption)
+
+
 def process_experiment_data(
     source_database: Path,
     output_database: Path,
     duration_seconds: int,
     power_metrics_directory: Path = Path("db"),
+    memory_metrics_directory: Path | None = None,
 ) -> None:
+    if memory_metrics_directory is None:
+        memory_metrics_directory = power_metrics_directory
+
     run_id = clean_data(source_database, duration_seconds)
     transfer_data(source_database, output_database, run_id)
     power_metrics_count = transfer_power_metrics(
         output_database,
         run_id,
         power_metrics_directory
+    )
+    memory_consumption_count = transfer_memory_consumption(
+        output_database,
+        run_id,
+        memory_metrics_directory,
     )
     print(
         f"[OK] Processed run {run_id}: deleted out-of-range metrics "
@@ -199,6 +320,11 @@ def process_experiment_data(
         print(
             f"[OK] Transferred {power_metrics_count} power metrics "
             f"for run {run_id}"
+        )
+    if memory_consumption_count:
+        print(
+            f"[OK] Transferred {memory_consumption_count} memory "
+            f"consumption samples for run {run_id}"
         )
 
 
@@ -226,6 +352,11 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("db"),
     )
+    parser.add_argument(
+        "--memory-metrics-directory",
+        type=Path,
+        default=None,
+    )
     return parser.parse_args()
 
 
@@ -236,6 +367,7 @@ def main() -> None:
         args.output_database,
         args.duration_seconds,
         args.power_metrics_directory,
+        args.memory_metrics_directory,
     )
 
 

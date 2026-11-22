@@ -89,6 +89,31 @@ backup_processed_database() {
 # Core experiment execution
 # ============================
 
+monitor_memory_consumption() {
+    local experiment_name="$1"
+    local latency_ms="$2"
+    local rps="$3"
+    local duration_seconds="$4"
+    local iter="$5"
+    local pid_file="benchmark.pid"
+
+    # Wait for the app to write its PID (it may not exist yet)
+    while [ ! -s "$pid_file" ]; do
+        sleep 0.1
+    done
+
+    local pid
+    pid="$(cat "$pid_file")"
+
+    output_file="db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
+    echo "hora,rss_kb" > "$output_file"
+    
+    while kill -0 "$pid" 2>/dev/null; do
+        echo "$(date +%H:%M:%S),$(ps -o rss= -p "$pid")" >> "$output_file"
+        sleep 0.5
+    done
+}
+
 monitor_power() {
     local experiment_name="$1"
     local latency_ms="$2"
@@ -125,6 +150,9 @@ run_experiment_once() {
 
         monitor_power "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
         power_pid=$!
+
+        monitor_memory_consumption "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
+        memory_pid=$!
     fi
 
     info "Running ${CYAN}$experiment_name${RESET} (latency=${latency_ms}ms rps=$rps duration=${duration_seconds}s seed=$seed cores=$cpu_cores)"
@@ -137,6 +165,9 @@ run_experiment_once() {
     if [[ -n "$power_pid" ]]; then
         sudo kill -INT "$power_pid" 2>/dev/null
         wait "$power_pid" 2>/dev/null
+
+        sudo kill -INT "$memory_pid" 2>/dev/null
+        wait "$memory_pid" 2>/dev/null
 
         process_experiment_data
     fi
