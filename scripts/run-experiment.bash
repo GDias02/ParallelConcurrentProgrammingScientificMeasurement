@@ -178,8 +178,11 @@ run_experiment_once() {
         reset_database
 
         : > "$PID_FILE"
+        # Remove leftovers from a previous attempt of this same iteration, including
+        # powerjoular's per-process file (power-metrics-...-<iter>-<PID>.csv).
         rm -f \
             "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv" \
+            "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}-"[0-9]*.csv \
             "db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
 
         monitor_power "$experiment_name" "$latency_ms" "$rps" "$duration_seconds" "$iter" &
@@ -190,21 +193,44 @@ run_experiment_once() {
     fi
 
     info "Running ${CYAN}$experiment_name${RESET} (latency=${latency_ms}ms rps=$rps duration=${duration_seconds}s seed=$seed cores=$cpu_cores)"
+    local exit_code=0
     ./gradlew --no-daemon \
         -PbenchCpus="$cpu_cores" \
         -PbenchHeapMb="$heap_mb" \
         :experiment-runner:runExperiment \
-        --args="$experiment_name $latency_ms $rps $duration_seconds $seed"
+        --args="$experiment_name $latency_ms $rps $duration_seconds $seed" \
+        || exit_code=$?
+
+    if (( exit_code != 0 )); then
+        warning "Experiment failed/timed out (exit=$exit_code): $experiment_name latency=$latency_ms rps=$rps cores=$cpu_cores iter=$iter"
+        echo "$(date -Iseconds),$experiment_name,$latency_ms,$rps,$duration_seconds,$cpu_cores,$iter,$exit_code" >> "${FAILED_RUNS_LOG:-db/failed-runs.csv}"
+        if [[ "$iter" != "-1" ]]; then
+            stop_monitors
+        fi
+        touch $PID_FILE
+        rm -f $PID_FILE
+        touch $PID_FILE
+        return 0
+    fi
 
     if [[ "$iter" != "-1" ]]; then
         stop_monitors
 
+        # The script derives the per-process file (…-<iter>-<PID>.csv) from this base name,
+        # and deletes all three CSVs only after every insert has been committed.
+        local post_exit_code=0
         python3 "$POST_PROCESSING" \
             --source-database "$DATABASE" \
             --output-database "$PROCESSED_DATABASE" \
             --duration-seconds "$DURATION_SECONDS" \
             --power-metrics-file "db/power-metrics-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv" \
-            --memory-metrics-file "db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv"
+            --memory-metrics-file "db/memory-consumption-${experiment_name}-${latency_ms}-${rps}-${duration_seconds}-${iter}.csv" \
+            || post_exit_code=$?
+
+        if (( post_exit_code != 0 )); then
+            warning "Post-processing failed (exit=$post_exit_code): $experiment_name latency=$latency_ms rps=$rps cores=$cpu_cores iter=$iter"
+            echo "$(date -Iseconds),$experiment_name,$latency_ms,$rps,$duration_seconds,$cpu_cores,$iter,post-processing:$post_exit_code" >> "${FAILED_RUNS_LOG:-db/failed-runs.csv}"
+        fi
     fi
 }
 
@@ -213,10 +239,24 @@ run_experiment_once() {
 # ============================
 
 run_experiment_matrix() {
+    #local skipped=0
     for experiment_name in "${EXPERIMENT_NAMES[@]}"; do
         for latency_ms in "${LATENCY_VALUES_MS[@]}"; do
             for rps in "${RPS_VALUES[@]}"; do
                 for cpu_cores in "${CPU_CORE_VALUES[@]}"; do
+                    # if [[ "$skipped" -eq 0 &&  
+                    #       "$experiment_name" == "fork-join-threads" &&
+                    #       "$latency_ms" == "10" &&
+                    #       "$rps" == "50000" &&
+                    #       "$cpu_cores" == "2" ]]; then
+                    #     skipped=1
+                    # fi
+                    # # Skip already measured experiments
+                    # if [[ "$skipped" -eq 0 &&  
+                    #       "$experiment_name" == "fork-join-threads" ]]; then
+                    #     info "Skipping already measured combination"
+                    #     continue
+                    # fi
                     for ((run_number = 1; run_number <= NUMBER_OF_RUNS; run_number++)); do
                         info "Run ${CYAN}$run_number${RESET}/${NUMBER_OF_RUNS}"
                         run_experiment_once \
@@ -234,7 +274,7 @@ run_experiment_matrix() {
 # ============================
 
 run_quick_test() {
-    local duration_seconds=5
+    local duration_seconds=2
     local latency_ms="${LATENCY_VALUES_MS[0]}"
     local rps="${RPS_VALUES[0]}"
     local cpu_cores="${CPU_CORE_VALUES[0]}"

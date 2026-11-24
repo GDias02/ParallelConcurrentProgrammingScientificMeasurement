@@ -1,6 +1,7 @@
 import argparse
 import csv
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -8,6 +9,7 @@ NANOSECONDS_PER_SECOND = 1_000_000_000
 
 
 def clean_data(source_database: Path, duration_seconds: int) -> int:
+    print("Cleaning the data")
     with sqlite3.connect(source_database) as connection:
         run = connection.execute(
             "SELECT id, start_time FROM runs ORDER BY start_time DESC LIMIT 1"
@@ -33,6 +35,7 @@ def transfer_data(
     output_database: Path,
     run_id: int,
 ) -> None:
+    print("Transfering the data")
     with sqlite3.connect(source_database) as source:
         runs = source.execute(
             "SELECT * FROM runs WHERE id = ?", (run_id,)
@@ -76,11 +79,33 @@ def transfer_data(
         output.commit()
 
 
+def find_process_power_metrics_file(power_metrics_file: Path) -> Path:
+    """powerjoular -p <PID> -f name.csv also writes name-<PID>.csv with per-process data."""
+    pattern = re.compile(rf"^{re.escape(power_metrics_file.stem)}-\d+\.csv$")
+    candidates = [
+        path
+        for path in power_metrics_file.parent.glob(f"{power_metrics_file.stem}-*.csv")
+        if pattern.match(path.name)
+    ]
+    if not candidates:
+        raise RuntimeError(
+            f"No per-process power metrics CSV found for {power_metrics_file}"
+        )
+    if len(candidates) > 1:
+        print(
+            f"[WARNING] Multiple per-process power CSVs for {power_metrics_file}; "
+            f"using the newest: {[path.name for path in candidates]}"
+        )
+    return max(candidates, key=lambda path: path.stat().st_mtime)
+
+
 def transfer_power_metrics(
     output_database: Path,
     run_id: int,
     power_metrics_file: Path,
+    table_name: str = "power_metrics",
 ) -> int:
+    print(f"Transfering power metrics from {power_metrics_file} into {table_name}")
     if not power_metrics_file.is_file():
         raise RuntimeError(f"No power metrics CSV found: {power_metrics_file}")
 
@@ -143,8 +168,8 @@ def transfer_power_metrics(
 
     with sqlite3.connect(output_database) as output:
         output.execute(
-            """
-            CREATE TABLE IF NOT EXISTS power_metrics (
+            f"""
+            CREATE TABLE IF NOT EXISTS {table_name} (
                 run_id BIGINT NOT NULL,
                 timestamp TEXT NOT NULL,
                 cpu_usage REAL NOT NULL,
@@ -153,17 +178,16 @@ def transfer_power_metrics(
             )
             """,
         )
-        output.execute("DELETE FROM power_metrics WHERE run_id = ?", (run_id,))
+        output.execute(f"DELETE FROM {table_name} WHERE run_id = ?", (run_id,))
         output.executemany(
-            """
-            INSERT INTO power_metrics (run_id, timestamp, cpu_usage, cpu_power)
+            f"""
+            INSERT INTO {table_name} (run_id, timestamp, cpu_usage, cpu_power)
             VALUES (?, ?, ?, ?)
             """,
             power_metrics,
         )
         output.commit()
 
-    power_metrics_csv.unlink()
     return len(power_metrics)
 
 
@@ -235,7 +259,7 @@ def transfer_memory_consumption(
     with sqlite3.connect(output_database) as output:
         output.execute(
             """
-            CREATE TABLE IF NOT EXISTS energy_consumption (
+            CREATE TABLE IF NOT EXISTS memory_consumption (
                 run_id BIGINT NOT NULL,
                 hora TEXT NOT NULL,
                 rss_kb INTEGER NOT NULL,
@@ -244,12 +268,12 @@ def transfer_memory_consumption(
             """,
         )
         output.execute(
-            "DELETE FROM energy_consumption WHERE run_id = ?",
+            "DELETE FROM memory_consumption WHERE run_id = ?",
             (run_id,),
         )
         output.executemany(
             """
-            INSERT INTO energy_consumption (run_id, hora, rss_kb)
+            INSERT INTO memory_consumption (run_id, hora, rss_kb)
             VALUES (?, ?, ?)
             """,
             memory_consumption,
@@ -266,25 +290,51 @@ def process_experiment_data(
     power_metrics_file: Path,
     memory_metrics_file: Path,
 ) -> None:
+    # Resolve every input file up front so a missing file fails before any DB write.
+    process_power_metrics_file = find_process_power_metrics_file(power_metrics_file)
+    for path in (power_metrics_file, memory_metrics_file):
+        if not path.is_file():
+            raise RuntimeError(f"Metrics CSV not found: {path}")
+
     run_id = clean_data(source_database, duration_seconds)
     transfer_data(source_database, output_database, run_id)
+    # power_metrics keeps the system-wide data (same meaning as previously stored runs);
+    # process_power_metrics holds the JVM process's own CPU usage / power.
     power_metrics_count = transfer_power_metrics(
         output_database,
         run_id,
         power_metrics_file,
+        "power_metrics",
+    )
+    process_power_metrics_count = transfer_power_metrics(
+        output_database,
+        run_id,
+        process_power_metrics_file,
+        "process_power_metrics",
     )
     memory_metrics_count = transfer_memory_consumption(
         output_database,
         run_id,
         memory_metrics_file,
     )
+
+    # Only delete the CSVs once everything has been committed.
+    for path in (power_metrics_file, process_power_metrics_file, memory_metrics_file):
+        path.unlink()
+        print(f"[OK] Deleted {path}")
+
     print(
         f"[OK] Processed run {run_id}: deleted out-of-range metrics "
         f"and transferred data to {output_database}"
     )
     if power_metrics_count:
         print(
-            f"[OK] Transferred {power_metrics_count} power metrics "
+            f"[OK] Transferred {power_metrics_count} system power metrics "
+            f"for run {run_id}"
+        )
+    if process_power_metrics_count:
+        print(
+            f"[OK] Transferred {process_power_metrics_count} process power metrics "
             f"for run {run_id}"
         )
     if memory_metrics_count:
@@ -330,6 +380,7 @@ def main() -> None:
         raise RuntimeError(
             "Both --power-metrics-file and --memory-metrics-file are required"
         )
+    print("Power metric file and memory file metrics", args.power_metrics_file, args.memory_metrics_file,)
 
     process_experiment_data(
         args.source_database,

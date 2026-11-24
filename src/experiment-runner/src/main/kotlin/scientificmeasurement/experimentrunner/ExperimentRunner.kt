@@ -11,39 +11,57 @@ import scientificmeasurement.masterworkervirtualthreads.MasterWorkerVirtualThrea
 import java.lang.management.ManagementFactory
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 
 object ExperimentRunner {
     @JvmStatic
     fun main(args: Array<String>) {
-        require(args.size == ExperimentParams.numOfExperimentParams()) {
-            "Invalid arguments. Run with: ExperimentRunner " +
-                "<experiment> <latency> <rps> <timeInterval> <seed>. " +
-                "Example: ./gradlew :experiment-runner:runExperiment " +
-                "--args=\"fork-join-threads 10 100 60 42\""
+        val watchdog = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "experiment-watchdog").apply {
+                isDaemon = true
+            }
         }
-        
-        println("PID=" + ProcessHandle.current().pid())
-        writePid()
-        Thread.sleep(500) // Waits 1 sec so powerjoular can get the pid
-        
-        println("Arguments: ${args.contentToString()}")
-        println("Available CPUs: ${Runtime.getRuntime().availableProcessors()}")
-        println("JVM flags: ${ManagementFactory.getRuntimeMXBean().inputArguments}")    
-        
-        val params = getParams(args)
-        val experiment = getExperiment(params.name)
-        println("Running experiment $params.name with latency: $params.latency; rps: $params.rps; timeInterval: $params.timeInterval; seed: $params.seed")
-        experiment.run(params)
 
-        println("Ending experiment")
-        clearPid()
-        
-        println("[Done] - Experiment Ran Successfully")
+        watchdog.schedule({
+            System.err.println("TIMEOUT: Experiment exceeded 2 minutes. Terminating JVM.")
+            Runtime.getRuntime().halt(1)
+        }, 2, TimeUnit.MINUTES)
+
+        try {
+            require(args.size == ExperimentParams.numOfExperimentParams()) {
+                "Invalid arguments. Run with: ExperimentRunner " +
+                        "<experiment> <latency> <rps> <timeInterval> <seed>. " +
+                        "Example: ./gradlew :experiment-runner:runExperiment " +
+                        "--args=\"fork-join-threads 10 100 60 42\""
+            }
+
+            println("PID=" + ProcessHandle.current().pid())
+            writePid()
+            Thread.sleep(500)
+
+            println("Arguments: ${args.contentToString()}")
+            println("Available CPUs: ${Runtime.getRuntime().availableProcessors()}")
+            println("JVM flags: ${ManagementFactory.getRuntimeMXBean().inputArguments}")
+
+            val params = getParams(args)
+            val experiment = getExperiment(params.name)
+
+            println("Running experiment $params.name with latency: ${params.latency}; rps: ${params.rps}; timeInterval: ${params.timeInterval}; seed: ${params.seed}")
+
+            experiment.run(params)
+
+            println("Ending experiment")
+            clearPid()
+
+            println("[Done] - Experiment Ran Successfully")
+        } finally {
+            watchdog.shutdownNow()
+        }
     }
-    
-    
-    private fun getParams(args: Array<String>) : ExperimentParams {
+
+    private fun getParams(args: Array<String>): ExperimentParams {
         return ExperimentParams(
             args[0],
             args[1].toInt(),
@@ -52,7 +70,7 @@ object ExperimentRunner {
             args[4].toInt()
         )
     }
-    
+
     private fun getExperiment(name: String): Experiment {
         return when (name) {
             "fork-join-threads" -> ForkJoinThreadsExperiment()
@@ -71,7 +89,7 @@ object ExperimentRunner {
             ProcessHandle.current().pid().toString()
         )
     }
-    
+
     private fun clearPid() {
         Files.writeString(
             Path.of("benchmark.pid"),
