@@ -2,8 +2,13 @@ package scientificmeasurement.experiments.implementations.`fork-join`.`fork-join
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ClosedSendChannelException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import scientificmeasurement.db.entity.RequestResponseMetric
@@ -68,13 +73,15 @@ class FJRoutine (
     
     suspend fun routine(scope : CoroutineScope, startTime : Long) {
         val generator = RequestGenerator(Random(seed)).generate().iterator()
+        val scpe = CoroutineScope(SupervisorJob())
+        val jobs = mutableListOf(Job)
 
         //println("Starting Routine with ${rps}")
         Pacer.suspendingPaceLoop(rps, startTime, duration){
             val request = generator.next()
             
             val startTime = System.nanoTime()
-            scope.launch { 
+            scpe.launch { 
                 val threadStartupLatency = System.nanoTime() - startTime
                 
                 val requestStart = System.nanoTime()
@@ -98,6 +105,7 @@ class FJRoutine (
                 }
             }
         }
+        scpe.coroutineContext.job.children.toList().joinAll()
         //println("One 'Worker' done")
 
         //if (nForksDone.incrementAndGet() >= nForks) {
