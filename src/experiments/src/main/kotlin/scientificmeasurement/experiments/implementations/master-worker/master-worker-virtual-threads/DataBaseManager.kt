@@ -4,6 +4,7 @@ import scientificmeasurement.db.entity.RequestResponseMetric
 import scientificmeasurement.db.repositories.RequestResponseMetricRepository
 import java.util.concurrent.BlockingQueue
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.atomic.AtomicBoolean
 
 class DataBaseManager(
     private val chunkSize: Int = 1_000,
@@ -37,7 +38,11 @@ class DataBaseManager(
         }
     }
 
+    private val closed = AtomicBoolean(false)
+
+    // Idempotent: a second Close would only sit in the queue (nobody reads it) and take a slot.
     fun close() {
+        if (!closed.compareAndSet(false, true)) return
         metrics.put(Message.Close)
         // channel.offer(Message.Close) // JCTool version
     }

@@ -11,6 +11,7 @@ import scientificmeasurement.forkjoinvirtualthreads.FJRoutine
 import scientificmeasurement.mockserver.MockHttpClientFactory
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.ceil
 
@@ -25,6 +26,9 @@ class ForkJoinThreadsExperiment : ForkJoin {
         val nCores = Runtime.getRuntime().availableProcessors()
         val routineExecService = Executors.newCachedThreadPool()
         val workerExecService = Executors.newCachedThreadPool()
+        // Dedicated to the per-request tasks so we can wait for all of them to finish
+        // (and submit their metrics) before closing the DatabaseManager.
+        val requestExecService = Executors.newCachedThreadPool()
 
         val runId = idFromRun(randomFactor, getName(), params.latency, nCores, params.rps)
         val run = Run(
@@ -61,21 +65,29 @@ class ForkJoinThreadsExperiment : ForkJoin {
                     MockHttpClientFactory.newClient(params.latency.toLong()),
                     dbManager,
                     routineExecService,
-                    workerExecService
+                    requestExecService
                 )
-                
+
                 System.gc() // Runs Garbage Collection Before Experiment
                 val start = System.nanoTime()
                 routine.run(params, start)
                 val end = System.nanoTime()
 
+                // Wait for in-flight requests before closing the DB manager; otherwise late
+                // tasks block forever on the full metrics queue and the JVM never exits.
+                requestExecService.shutdown()
+                if (!requestExecService.awaitTermination(20, TimeUnit.SECONDS)) {
+                    System.err.println("WARNING: request tasks did not finish within 1 minute")
+                }
+
                 repository.updateTimes(runId, start, end)
                 dbManager.close()
                 dbJob.join()
-                    
+
             }
             mainJob.get()
         } finally {
+            requestExecService.shutdownNow()
             dbManager.close()
             routineExecService.shutdown()
             workerExecService.shutdown()

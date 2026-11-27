@@ -239,24 +239,26 @@ run_experiment_once() {
 # ============================
 
 run_experiment_matrix() {
-    #local skipped=0
+    local skipped=0
     for experiment_name in "${EXPERIMENT_NAMES[@]}"; do
         for latency_ms in "${LATENCY_VALUES_MS[@]}"; do
             for rps in "${RPS_VALUES[@]}"; do
                 for cpu_cores in "${CPU_CORE_VALUES[@]}"; do
-                    # if [[ "$skipped" -eq 0 &&  
-                    #       "$experiment_name" == "fork-join-threads" &&
-                    #       "$latency_ms" == "10" &&
-                    #       "$rps" == "50000" &&
-                    #       "$cpu_cores" == "2" ]]; then
-                    #     skipped=1
-                    # fi
-                    # # Skip already measured experiments
-                    # if [[ "$skipped" -eq 0 &&  
-                    #       "$experiment_name" == "fork-join-threads" ]]; then
-                    #     info "Skipping already measured combination"
-                    #     continue
-                    # fi
+                    if [[ "$skipped" -eq 0 &&  
+                          "$experiment_name" == "fork-join-virtual-threads" &&
+                          "$latency_ms" == "10" &&
+                          "$rps" == "1000"
+                          ]]; then
+                        skipped=1
+                    fi
+                    # Skip already measured experiments
+                    if [[ "$skipped" -eq 0 &&  
+                          ("$experiment_name" == "fork-join-threads" ||
+                            "$experiment_name" == "fork-join-virtual-threads"
+                          ) ]]; then
+                        info "Skipping already measured combination"
+                        continue
+                    fi
                     for ((run_number = 1; run_number <= NUMBER_OF_RUNS; run_number++)); do
                         info "Run ${CYAN}$run_number${RESET}/${NUMBER_OF_RUNS}"
                         run_experiment_once \

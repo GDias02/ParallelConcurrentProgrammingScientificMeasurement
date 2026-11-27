@@ -4,6 +4,7 @@ import scientificmeasurement.mockserver.MockHttpClientFactory
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
 
 class Master(
     private val runId: Long,
@@ -42,9 +43,18 @@ class Master(
             workerJobs.forEach { job ->
                 job.get()
             }
+
+            // Wait for in-flight requests before closing the DB manager; otherwise late
+            // tasks block forever on the full metrics queue and the JVM never exits.
+            requestExecutor.shutdown()
+            if (!requestExecutor.awaitTermination(20, TimeUnit.SECONDS)) {
+                System.err.println("WARNING: request tasks did not finish within 1 minute")
+            }
+
             databaseManager.close()
             databaseTask.get()
         } finally {
+            requestExecutor.shutdownNow()
             databaseManager.close()
             workerExecutor.shutdown()
             requestExecutor.shutdown()

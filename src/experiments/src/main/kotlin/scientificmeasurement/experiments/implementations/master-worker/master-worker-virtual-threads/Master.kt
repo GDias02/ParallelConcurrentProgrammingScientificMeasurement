@@ -42,9 +42,18 @@ class Master(
             workerJobs.forEach { job ->
                 job.get()
             }
+
+            // Wait for in-flight requests before closing the DB manager; otherwise late
+            // tasks block forever on the full metrics queue.
+            requestExecutor.shutdown()
+            if (!requestExecutor.awaitTermination(20, TimeUnit.SECONDS)) {
+                System.err.println("WARNING: request tasks did not finish within 1 minute")
+            }
+
             databaseManager.close()
             databaseTask.join()
         } finally {
+            requestExecutor.shutdownNow()
             databaseManager.close()
             workerExecutor.shutdown()
             requestExecutor.shutdown()
