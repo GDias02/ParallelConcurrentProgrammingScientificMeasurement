@@ -1,0 +1,174 @@
+%%
+%% Report for the PPC project.
+%% Based on `sample-sigchi.tex' (acmart), modified by the faculty @ DI/FCUL.
+%%
+\documentclass[sigplan]{acmart}
+\settopmatter{printacmref=false} % Removes citation information below abstract
+\renewcommand\footnotetextcopyrightpermission[1]{} % removes footnote with conference information in first column
+\usepackage{array}
+
+%% end of the preamble, start of the body of the document source.
+\begin{document}
+
+\title{Concurrency Models and JVM Concurrency Primitives on Performance Testing System's Performance}
+
+\author{Guilherme Dias}
+\affiliation{%
+ \institution{
+  Programação Paralela e Concorrente \\
+  Mestrado em \{Engenharia Informática\} \\
+  Faculdade de Ciências, Universidade de Lisboa}
+ }
+\email{fc57163@alunos.ciencias.ulisboa.pt}
+
+
+\begin{abstract}
+This report describes an ongoing study of how JVM concurrency primitives (threads, virtual threads and Kotlin coroutines) and concurrency models (master/worker, fork/join) affect the throughput, latency, memory and energy footprint of a load tester written in Kotlin. We present the design of a reproducible, open-system experiment with a mocked system under test, the design decisions and trade-offs made so far, and the work that remains. The answer matters to JVM and framework developers choosing a concurrency strategy, and to performance testing system designers.
+\end{abstract}
+
+\pagestyle{plain} % removes running headers
+
+\maketitle
+
+\section{Introduction}
+
+\noindent\textbf{Context.} The JVM now offers several ways of expressing concurrency: platform threads, virtual threads and, on Kotlin, coroutines. These primitives can be combined with different concurrency models, such as master/worker, fork/join or actors. At the same time, load and performance testing tools (e.g.\ Vegeta~\cite{vegeta}, k6~\cite{k6}, JMeter~\cite{jmeter} and Locust~\cite{locust}) must generate large numbers of concurrent requests while measuring the system under test accurately. A load tester is therefore itself a demanding concurrent program, whose design directly affects the validity of what it measures. \\
+
+\noindent \textbf{Problem.} We wish to understand how the choice of concurrency primitive and concurrency model influences the performance of a load tester in the JVM. \\
+
+\noindent\textbf{Motivation.} We believe the study is relevant to two audiences: (i) people interested in the JVM, such as JVM developers, framework designers and mobile developers; and (ii) people interested in system testing, such as testing engineers, framework designers and researchers. To the best of our knowledge, prior work compares threads, virtual threads and coroutines~\cite{sadaraboina2021performance,beronic2022comparison,safronov2024kotlin}, but none does so across concurrency \emph{models}, nor in the context of a load testing system. \\
+
+\noindent\textbf{Goals.} The study addresses the following research questions (RQ), each about the six combinations of a concurrency model with a concurrency primitive:
+\begin{itemize}
+  \item \textbf{RQ1.} What concurrency-model and concurrency-primitive pair has the lowest start-up latency?
+  \item \textbf{RQ2.} What concurrency-model and concurrency-primitive pair consumes the most memory?
+  \item \textbf{RQ3.} What concurrency-model and concurrency-primitive pair consumes the most energy?
+\end{itemize}
+The main goal of this report is to document the design of the experiment and of the load tester, to justify the decisions taken, and to describe the work that remains to be done. \\
+
+\noindent\textbf{Outline.} The remainder of this document is organised as follows. Section~\ref{sec:background} presents the background concepts. Section~\ref{sec:relatedwork} discusses related work. Section~\ref{sec:design} describes the design of the experiment, and Section~\ref{sec:system} the design of the load tester and the trade-offs behind it. Section~\ref{sec:conclusions} presents the remaining work, a plan, and our conclusions.
+
+\section{Background} \label{sec:background}
+
+\noindent\textbf{Load testing and performance testing.} Although often used interchangeably, load testing and performance testing are distinct activities~\cite{jiang2015survey}. % TODO: replace with the exact definitions given in Jiang and Hassan's survey.
+Load testing assesses the behaviour of a system under load, whereas performance testing is concerned with measuring performance metrics such as throughput, response time and resource utilisation. Since this project is about concurrency and parallelism, we focus on the performance-testing perspective: the object of study is how efficiently a tester can \emph{generate load and measure performance}.
+
+\medskip
+
+\noindent\textbf{Open and closed systems.} In a \emph{closed} system, each client issues a new request only after the response to its previous request has arrived, so the number of requests in flight is bounded by the number of clients. In an \emph{open} system, new requests arrive independently of the completion of earlier ones~\cite{schroeder2006open}. The distinction is central to load testing, since the two models can lead to very different conclusions about the same system~\cite{schroeder2006open}.
+
+\medskip
+
+\noindent\textbf{JVM concurrency primitives.} Platform threads are scheduled by the operating system. Virtual threads, introduced in Java 21, are lightweight threads managed by the JVM and multiplexed onto a small pool of carrier threads~\cite{jep444}. Kotlin coroutines are Kotlin's lightweight threads provided by the \texttt{kotlinx.coroutines} library \cite{kotlincoroutinesguide}.
+
+\medskip
+
+\noindent\textbf{Concurrency models.} In \emph{master/worker}, a master distributes work to a set of workers. In \emph{fork/join}, tasks are recursively split into subtasks that are later joined. Each model imposes a different synchronisation patterns, which is what we expect to influence performance .
+
+\section{Related Work} \label{sec:relatedwork}
+
+\noindent\textbf{Comparisons of concurrency primitives.} Sadaraboina~\cite{sadaraboina2021performance} analyses Kotlin's concurrency primitives, but in the context of large-scale Android applications. Beronić et al.~\cite{beronic2022comparison} compare structured concurrency constructs in Java and Kotlin, namely virtual threads and coroutines. These works provide the basis for our choice of primitives and a good source of benchmarking practices, but they evaluate primitives in isolation. They do not vary the surrounding concurrency model, and they do not consider a load testing workload.
+
+\medskip
+
+\noindent\textbf{Benchmarking methodology.} Georges et al.~\cite{statisticallyRigorousJava} show how to evaluate Java performance in a statistically rigorous way. This is the methodological reference for our experiment (Section~\ref{sec:design}), and we intend to apply it to Kotlin. 
+
+\medskip
+
+\noindent\textbf{Load testing.} Jiang and Hassan~\cite{jiang2015survey} survey the research and practice of load testing large-scale systems. Our initial literature search was centred on benchmarking concurrency primitives, and reading this survey made us realise that we had conflated load testing with performance testing, which led us to rethink both the literature and the design of the system (Section~\ref{sec:system}). Schroeder et al.~\cite{schroeder2006open} warn that open and closed workload generators can yield very different results, and this work ultimately guided our experimental design.
+
+\medskip
+
+\noindent\textbf{Gap.} Popular load testing tools such as Vegeta, k6, JMeter and Locust~\cite{vegeta,k6,jmeter,locust} are widely used, but we found little documentation about their internal design, and little literature on how to design a performance tester. A plausible reason is the number of limitations such tools face~\cite{zhang2016treadmill}, and the most widely adopted answer seems to be distributing the load generation over several machines. To the best of our knowledge, the impact of concurrency primitives and concurrency models on the performance of a single-node load tester has not been studied. 
+
+\section{Experimental Design} \label{sec:design}
+
+\subsection{Reproducibility}
+
+Our main concern when designing the experiment was reproducibility. We therefore created a Gradle project, which allows us to control dependencies and JVM flags in a single place. We also follow the following practices:
+\begin{itemize}
+  \item fixed garbage collector and heap size;
+  \item force a garbage collection before the benchmark starts;
+  \item keep the same JVM implementation, JDK and compiler versions throughout;
+  \item provide scripts that ensure that the same conditions hold before every run.
+\end{itemize}
+
+\subsection{Variables and Setup}
+
+Table~\ref{tab:vars} summarises the variables of the experiment, as defined in the project proposal. Throughput, latency and memory will be measured through microbenchmarking and \texttt{time}, and energy through \texttt{powercap}/\texttt{scaphandre}.
+
+\begin{table}[h]
+  \caption{Variables of the experiment.}
+  \label{tab:vars}
+  \small
+  \begin{tabular}{>{\raggedright}p{2.1cm}p{5.3cm}}
+    \hline
+    \textbf{Type} & \textbf{Variables} \\
+    \hline
+    Independent & CPU cores (1, 2, 4, 8); target rate (100, 1k, 10k, 50k req/s); mocked external latency (0, 10, 50~ms); primitive; concurrency model \\
+    Dependent & Max.\ sustainable throughput; latency; memory; energy \\
+    Constant & Machine, random seeds, Kotlin compiler, JVM version, running processes \\
+    \hline
+  \end{tabular}
+\end{table}
+
+The experiments run on a Dell Precision 3660 (Intel i7-12700K, 16~GiB RAM, 512~GB NVMe SSD) under Ubuntu 24.04 LTS (kernel 7.0.0-24-generic), with Kotlin 2.4.21 and OpenJDK 25.
+
+\section{System Design} \label{sec:system}
+
+\subsection{Open-System Load Generation}
+
+Following Schroeder et al.~\cite{schroeder2006open}, we adopted an \emph{open} system. A closed system waits for each client's response before sending a new request, which quickly caps the throughput that can be analysed and would make the experiment uninteresting. In an open system, the tester keeps issuing requests without waiting for the system under test to answer.
+
+\subsection{Mocked System Under Test}
+
+We chose to mock the system under test. With a complex system that we do not own, and which we would also have to deploy, it would be hard to tell where the real bottleneck lies (e.g., tester design, OS, socket managment). Mocking the external calls, with a configurable latency, isolates the load tester as the object of study.
+
+\subsection{Request Generation: Performance versus Reproducibility}
+
+Request generation required a trade-off between performance and reproducibility.
+\begin{enumerate}
+  \item \emph{Pre-generated requests.} We first considered generating the requests beforehand and assigning to each thread an index from which to collect them. This moved the bottleneck to the database.
+  \item \emph{Seeded generation.} We then opted to generate requests on the fly from a seed. Sharing a single random number generator among all threads, or protecting it with locks, would create a clear contention bottleneck.
+  \item \emph{Per-thread seeds.} Our solution is to derive a seed for each thread from a single ``mother'' seed. Providing a stricter reproducibility, since the interleaving of requests across threads is no longer fixed.
+\end{enumerate}
+It was essential that different threads use different seeds. Response time varies with the type of request, so if all requests were identical the measured values would be biased. Although we traded some reproducibility for performance, we believe that this method still provides enough of it, as the same mother seed always yields the same set of per-thread request streams.
+
+\subsection{Current Implementation}
+
+Designing these systems proved to be non-trivial. At the moment we have a single implementation, which combines the master/worker model with Kotlin coroutines. We believe that porting it to the other primitives should be comparatively simple, since the overall design is the real challenge.
+
+\section{Forthcoming Work and Conclusions} \label{sec:conclusions}
+
+\subsection{Remaining Work}
+
+The following tasks remain:
+\begin{itemize}
+  \item complete the fork/join implementation, and port the load tester to the remaining primitives and models (droping the actor model envisaged in the proposal);
+  \item complete the Bash scripts that run the tests and generate the data;
+  \item develop the Python scripts that process the data;
+  \item develop the Python scripts that visualise the data.
+\end{itemize}
+
+\subsection{Plan}
+
+As planned in the proposal, the full testing pipeline, the data sets and the Python scripts are due by 2 December. We propose the following schedule.
+\begin{itemize}
+  \item \textbf{Mid November:} complete fork/join and the remaining implementations.
+  \item \textbf{Late November:} finish the Bash scripts and run the experiments.
+  \item \textbf{By 2 December:} data processing and visualisation scripts, and the full data sets.
+\end{itemize}
+
+\subsection{Conclusions}
+
+So far we have (i) clarified the scope of the study, moving from load testing to performance testing and rebuilding the underlying literature accordingly; (ii) defined a reproducible experimental protocol; and (iii) designed and implemented an open-system performance tester with a mocked system under test, using the master/worker model with coroutines. We have not yet collected experimental results, and the project is behind the original plan, which foresaw all load testers implemented by 11 November, since only one of them is complete.
+
+The main difficulties were the scarcity of literature on the design of performance testers, which forced us to revisit our references, and the trade-off between performance and reproducibility in request generation. Because the architecture is now settled, we expect the remaining implementations to be considerably faster to produce, and we plan to prioritise the experimental pipeline in the coming weeks.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% The next two lines define the bibliography style to be used, and
+%% the bibliography file.
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{sample-base}
+
+\end{document}

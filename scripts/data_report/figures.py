@@ -1,0 +1,308 @@
+"""All matplotlib code: style, legends and the three kinds of figure (box plots of one metric per
+configuration, latency ECDFs, per-method response times).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Final, Literal
+
+import matplotlib
+
+matplotlib.use("svg")  # must run before pyplot is imported
+
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import numpy.typing as npt  # noqa: E402
+from matplotlib.axes import Axes  # noqa: E402
+from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
+from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormatter  # noqa: E402
+
+from .model import (
+    ConfigKey,
+    HISTOGRAM_EDGES_NS,
+    I64Array,
+    MODELS,
+    NS_PER_MS,
+    PRIMITIVES,
+    RunResult,
+)
+from .metrics import MetricSpec  # noqa: E402
+
+# Categorical slots 1-3 of the reference palette; validated all-pairs (light mode).
+PRIMITIVE_COLORS: Final[dict[str, str]] = {
+    "threads": "#257de0",
+    "virtual-threads": "#f47230",
+    "coroutines": "#00b894",
+}
+FALLBACK_COLOR: Final = "#666666"
+TEXT_PRIMARY: Final = "#191919"
+TEXT_SECONDARY: Final = "#666666"
+GRID_COLOR: Final = "#e5e5e5"
+SURFACE: Final = "#ffffff"
+
+
+def configure_matplotlib() -> None:
+    plt.rcParams.update({
+        "svg.fonttype": "none",  # keep text as text in the SVG
+        "font.family": "sans-serif",
+        "font.size": 8,
+        "axes.titlesize": 8,
+        "axes.labelsize": 8,
+        "xtick.labelsize": 7,
+        "ytick.labelsize": 7,
+        "legend.fontsize": 7,
+        "axes.edgecolor": TEXT_SECONDARY,
+        "axes.labelcolor": TEXT_PRIMARY,
+        "text.color": TEXT_PRIMARY,
+        "xtick.color": TEXT_SECONDARY,
+        "ytick.color": TEXT_SECONDARY,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "axes.grid.axis": "y",
+        "grid.color": GRID_COLOR,
+        "grid.linewidth": 0.6,
+        "axes.axisbelow": True,
+        "figure.facecolor": SURFACE,
+        "axes.facecolor": SURFACE,
+        "lines.linewidth": 1.5,
+    })
+
+
+def primitive_color(primitive: str) -> str:
+    return PRIMITIVE_COLORS.get(primitive, FALLBACK_COLOR)
+
+
+def ordered_experiments(configs: Sequence[ConfigKey]) -> list[tuple[str, str]]:
+    present = {(c.model, c.primitive) for c in configs}
+    ordered = [(m, p) for m in MODELS for p in PRIMITIVES if (m, p) in present]
+    return ordered + sorted(present - set(ordered))
+
+
+def experiment_legend_handles(experiments: Sequence[tuple[str, str]], kind: str) -> list[Patch | Line2D]:
+    handles: list[Patch | Line2D] = []
+    for model, primitive in experiments:
+        color = primitive_color(primitive)
+        label = f"{model} / {primitive}"
+        hollow = model != MODELS[0]
+        if kind == "bar":
+            handles.append(Patch(facecolor=SURFACE if hollow else color, edgecolor=color,
+                                 hatch="////" if hollow else None, label=label))
+        elif kind == "dot":
+            handles.append(Line2D([], [], color=color, marker="s" if hollow else "o",
+                                  markerfacecolor=SURFACE if hollow else color, linestyle="none",
+                                  markersize=6, label=label))
+        else:
+            handles.append(Line2D([], [], color=color, linestyle="--" if hollow else "-",
+                                  label=label))
+    return handles
+
+
+def add_figure_legend(figure: Figure, experiments: Sequence[tuple[str, str]], kind: str) -> None:
+    figure.legend(handles=experiment_legend_handles(experiments, kind), loc="upper center",
+                  ncol=3, frameon=False, bbox_to_anchor=(0.5, 1.0))
+
+
+def save_figure(figure: Figure, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(path, format="svg", bbox_inches="tight")
+    plt.close(figure)
+
+
+def plain_log_axis(ax: Axes, axis: Literal["x", "y"]) -> None:
+    """Log scale labelled 0.01, 0.02, 0.05, 0.1 ... instead of powers of ten."""
+    target = ax.yaxis if axis == "y" else ax.xaxis
+    low, high = ax.get_ylim() if axis == "y" else ax.get_xlim()
+    if low > 0 and high / low < 20.0:
+        # Less than ~one decade visible: evenly spaced ticks read better.
+        target.set_major_locator(MaxNLocator(nbins=5))
+    else:
+        target.set_major_locator(LogLocator(base=10.0, subs=(1.0, 2.0, 5.0)))
+    target.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+    target.set_minor_formatter(NullFormatter())
+
+
+def axis_label(metric: MetricSpec) -> str:
+    return f"{metric.label} ({metric.unit})"
+
+
+def plot_config_metric(
+    results: Sequence[RunResult], warmup: int, metric: MetricSpec, path: Path, n_cores: int,
+    note: str,
+) -> None:
+    """One panel per mocked latency; x = target rps; one box of per-run values per experiment.
+
+    Box: quartiles with the median as a line; whiskers: furthest run within 1.5 IQR of the
+    box; circles: runs beyond that.
+    """
+    values: dict[ConfigKey, list[float]] = {}
+    for result in results:
+        value = result.variants[warmup].scalars[metric.key]
+        if result.run.n_cores != n_cores or not math.isfinite(value):
+            continue
+        if metric.log_scale and value <= 0:
+            continue
+        values.setdefault(result.run.config, []).append(value)
+    if not values:
+        return
+    configs = list(values)
+    latencies = sorted({c.latency_ms for c in configs})
+    rps_values = sorted({c.rps for c in configs})
+    experiments = ordered_experiments(configs)
+    figure, axes = plt.subplots(1, len(latencies), figsize=(2.6 * len(latencies) + 0.4, 2.8),
+                                sharey=True, squeeze=False)
+    slot = 0.84 / len(experiments)
+    for ax, latency in zip(axes[0], latencies, strict=True):
+        for index, (model, primitive) in enumerate(experiments):
+            color = primitive_color(primitive)
+            hollow = model != MODELS[0]
+            offset = -0.42 + slot * (index + 0.5)
+            for position, rps in enumerate(rps_values):
+                runs = values.get(ConfigKey(model, primitive, latency, rps, n_cores))
+                if not runs:
+                    continue
+                ax.boxplot(
+                    [runs], positions=[position + offset], widths=slot * 0.8, patch_artist=True,
+                    manage_ticks=False,
+                    boxprops={"facecolor": SURFACE if hollow else color, "edgecolor": color,
+                              "hatch": "////" if hollow else None, "linewidth": 0.8},
+                    medianprops={"color": TEXT_PRIMARY, "linewidth": 1.1},
+                    whiskerprops={"color": color, "linewidth": 0.8},
+                    capprops={"color": color, "linewidth": 0.8},
+                    flierprops={"marker": "o", "markersize": 2.2, "markerfacecolor": "none",
+                                "markeredgecolor": color, "markeredgewidth": 0.5})
+        ax.set_xticks(range(len(rps_values)), [f"{rps:,}" for rps in rps_values])
+        ax.set_xlim(-0.55, len(rps_values) - 0.45)
+        ax.set_title(f"mocked latency {latency} ms")
+        ax.set_xlabel("target rate (req/s)")
+        for boundary in range(1, len(rps_values)):
+            ax.axvline(boundary - 0.5, color=GRID_COLOR, linewidth=0.8)
+        if metric.log_scale:
+            ax.set_yscale("log")
+            plain_log_axis(ax, "y")
+        if metric.key in ("throughput_ratio", "scheduled_ratio"):
+            ax.axhline(1.0, color=TEXT_SECONDARY, linewidth=0.8, linestyle=":")
+            # Every run reaches nearly the full rate; zoom in on 0.8 to 1 (the sliver
+            # above 1 keeps the boxes that sit at 1 from being clipped).
+            ax.set_ylim(0.8, 1.005)
+    axes[0][0].set_ylabel(axis_label(metric))
+    add_figure_legend(figure, experiments, "bar")
+    figure.text(0.5, -0.04, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.86))
+    save_figure(figure, path)
+
+
+def grid_axes(latencies: Sequence[int], rps_values: Sequence[int], width_per: float = 2.4,
+              height_per: float = 1.9, sharey: bool | Literal["row"] = "row",
+              sharex: bool = True) -> tuple[Figure, npt.NDArray[np.object_]]:
+    figure, axes = plt.subplots(len(latencies), len(rps_values),
+                                figsize=(width_per * len(rps_values) + 0.4,
+                                         height_per * len(latencies) + 0.6),
+                                sharex=sharex, sharey=sharey, squeeze=False)
+    for row, latency in enumerate(latencies):
+        for column, rps in enumerate(rps_values):
+            ax: Axes = axes[row][column]
+            ax.set_title(f"{latency} ms, {rps:,} req/s")
+    return figure, axes
+
+
+def plot_latency_ecdf(
+    results: Sequence[RunResult], warmup: int, which: Literal["startup", "response"],
+    path: Path, n_cores: int, note: str,
+) -> None:
+    pooled: dict[ConfigKey, I64Array] = {}
+    for result in results:
+        if result.run.n_cores != n_cores:
+            continue
+        variant = result.variants[warmup]
+        histogram = variant.startup_histogram if which == "startup" else variant.response_histogram
+        config = result.run.config
+        pooled[config] = pooled[config] + histogram if config in pooled else histogram.copy()
+    if not pooled:
+        return
+    configs = list(pooled)
+    latencies = sorted({c.latency_ms for c in configs})
+    rps_values = sorted({c.rps for c in configs})
+    experiments = ordered_experiments(configs)
+    upper_edges_ms = HISTOGRAM_EDGES_NS[1:] / NS_PER_MS
+    figure, axes = grid_axes(latencies, rps_values, sharey=True, sharex=False)
+    for row, latency in enumerate(latencies):
+        for column, rps in enumerate(rps_values):
+            ax: Axes = axes[row][column]
+            for model, primitive in experiments:
+                counts = pooled.get(ConfigKey(model, primitive, latency, rps, n_cores))
+                if counts is None or counts.sum() == 0:
+                    continue
+                cdf = np.cumsum(counts) / counts.sum()
+                nonzero = np.nonzero(counts)[0]
+                lo, hi = max(int(nonzero[0]) - 1, 0), min(int(nonzero[-1]) + 2, cdf.size)
+                ax.step(upper_edges_ms[lo:hi], cdf[lo:hi], where="post",
+                        color=primitive_color(primitive),
+                        linestyle="--" if model != MODELS[0] else "-", linewidth=1.2)
+            ax.set_xscale("log")
+            plain_log_axis(ax, "x")
+            ax.set_ylim(0.0, 1.02)
+            ax.grid(True, axis="both")
+            if row == len(latencies) - 1:
+                ax.set_xlabel(f"{which} latency (ms)" if which == "startup" else "response time (ms)")
+            if column == 0:
+                ax.set_ylabel("fraction of requests")
+    add_figure_legend(figure, experiments, "line")
+    figure.text(0.5, -0.01, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.93))
+    save_figure(figure, path)
+
+
+def plot_methods(rows: Sequence[Mapping[str, object]], path: Path, n_cores: int, note: str,
+                 statistic: Literal["p50", "p99"]) -> None:
+    selected = [r for r in rows if r["n_cores"] == n_cores]
+    if not selected:
+        return
+    configs = [ConfigKey(str(r["model"]), str(r["primitive"]), int(str(r["latency_ms"])),
+                         int(str(r["rps"])), n_cores) for r in selected]
+    latencies = sorted({c.latency_ms for c in configs})
+    rps_values = sorted({c.rps for c in configs})
+    methods = sorted({str(r["method"]) for r in selected})
+    experiments = ordered_experiments(configs)
+    lookup = {(c, str(r["method"])): r for c, r in zip(configs, selected, strict=True)}
+    figure, axes = grid_axes(latencies, rps_values, sharey="row", sharex=True)
+    slot = 0.84 / len(experiments)
+    for row, latency in enumerate(latencies):
+        for column, rps in enumerate(rps_values):
+            ax: Axes = axes[row][column]
+            for index, (model, primitive) in enumerate(experiments):
+                color = primitive_color(primitive)
+                hollow = model != MODELS[0]
+                for position, method in enumerate(methods):
+                    entry = lookup.get((ConfigKey(model, primitive, latency, rps, n_cores), method))
+                    if entry is None:
+                        continue
+                    median = entry[f"response_{statistic}_ms_median"]
+                    low = entry[f"response_{statistic}_ms_median_ci95_low"]
+                    high = entry[f"response_{statistic}_ms_median_ci95_high"]
+                    assert (isinstance(median, float) and isinstance(low, float)
+                            and isinstance(high, float))
+                    if not math.isfinite(median) or median <= 0:
+                        continue
+                    lower = min(median - low, median * 0.999) if math.isfinite(low) else 0.0
+                    upper = high - median if math.isfinite(high) else 0.0
+                    ax.errorbar(position - 0.42 + slot * (index + 0.5), median,
+                                yerr=[[lower], [upper]], color=color, linewidth=1.0, capsize=1.5,
+                                marker="s" if hollow else "o", markersize=4,
+                                markerfacecolor=SURFACE if hollow else color, markeredgecolor=color)
+            ax.set_yscale("log")
+            plain_log_axis(ax, "y")
+            ax.set_xticks(range(len(methods)), methods)
+            for boundary in range(1, len(methods)):
+                ax.axvline(boundary - 0.5, color=GRID_COLOR, linewidth=0.8)
+            if column == 0:
+                ax.set_ylabel(f"response {statistic} (ms)")
+    add_figure_legend(figure, experiments, "dot")
+    figure.text(0.5, -0.01, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.93))
+    save_figure(figure, path)
