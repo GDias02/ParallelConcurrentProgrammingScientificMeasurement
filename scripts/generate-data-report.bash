@@ -14,10 +14,13 @@ else
 fi
 
 DATABASE="${DB_POST_PROCESSED:-./db/processed_experiment_data.db}"
-REPORT_SCRIPT="./scripts/generate-data-report.py"
+REPORT_SCRIPT="${REPORT_SCRIPT:-./scripts/generate-data-report.py}"
 OUTPUT_DIRECTORY="${REPORT_OUTPUT_DIRECTORY:-./reports}"
 
 echo "[INFO] Generating report from $DATABASE"
 python3 "$REPORT_SCRIPT" \
     --database "$DATABASE" \
-    --output-directory "$OUTPUT_DIRECTORY"
+    --output "$OUTPUT_DIRECTORY" \
+    --duration-seconds "${DURATION_SECONDS:-50}" \
+    --expected-runs "${NUMBER_OF_RUNS:-30}" \
+    --warmup-requests "${WARMUP_REQUESTS:-200}"

@@ -56,7 +56,7 @@ class ForkJoinCoroutinesExperiment : ForkJoin {
                 chunkSize,    
                 params.timeInterval,
                 params.seed,
-                MockHttpClientFactory.newClient(params.latency.toLong()),
+                MockHttpClientFactory.newSuspendingClient(params.latency.toLong()),
                 dbManager
             )
             

@@ -15,6 +15,7 @@ import scientificmeasurement.db.entity.RequestResponseMetric
 import scientificmeasurement.experiments.ExperimentParams
 import scientificmeasurement.experiments.implementations.Pacer
 import scientificmeasurement.mockserver.standard.MockHttpClient
+import scientificmeasurement.mockserver.suspending.MockSuspendingHttpClient
 import scientificmeasurement.requestgenerator.RequestGenerator
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
@@ -27,7 +28,7 @@ class FJRoutine (
     private val chunkSize: Double,
     private val duration: Int,
     private val seed: Int,
-    private val client: MockHttpClient,
+    private val client: MockSuspendingHttpClient,
     private val dbManager : DatabaseManager
 ) {
     

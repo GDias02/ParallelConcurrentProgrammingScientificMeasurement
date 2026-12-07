@@ -299,7 +299,8 @@ def process_experiment_data(
     run_id = clean_data(source_database, duration_seconds)
     transfer_data(source_database, output_database, run_id)
     # power_metrics keeps the system-wide data (same meaning as previously stored runs);
-    # process_power_metrics holds the JVM process's own CPU usage / power.
+    # process_power_metrics holds the JVM process's own CPU usage / power estimation.
+    # This data is not needed
     power_metrics_count = transfer_power_metrics(
         output_database,
         run_id,

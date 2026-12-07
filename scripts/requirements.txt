@@ -1,0 +1,8 @@
+# Runtime (Python 3.14)
+numpy>=2.3.2
+scipy>=1.16.1
+matplotlib>=3.10.5
+
+# Type checking (optional): mypy --strict generate-data-report.py
+mypy>=1.17
+scipy-stubs>=1.16.1

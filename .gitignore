@@ -40,3 +40,5 @@ __pycache__/
 .deprecated/
 /db
 benchmark.pid
+report-test/
+reports/

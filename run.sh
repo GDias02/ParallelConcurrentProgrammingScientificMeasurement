@@ -10,9 +10,10 @@ Usage: $(basename "$0") [setup|experiment|report|all]
 
 Commands:
   setup       Validate the environment and prepare the experiment
-  experiment  Run the experiment (pass quick or full after this command)
-  report      Generate the data report
-  all         Run setup, experiment, and report (default)
+  experiment  Run the experiment (pass quick or full after this command);
+              full also generates the data report when it finishes
+  report      Generate the data report only
+  all         Run setup, then the full experiment and its report (default)
 EOF
 }
 
@@ -63,8 +64,7 @@ case "$command" in
         sleep 1
         echo "Starting the Experiment..."
         sleep 1.5
-        run_experiment
-        run_report
+        run_experiment  # the full experiment generates the report when it finishes
         ;;
     -h|--help)
         [[ $# -eq 0 ]] || {

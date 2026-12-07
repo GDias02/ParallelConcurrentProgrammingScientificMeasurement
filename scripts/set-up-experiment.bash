@@ -74,6 +74,27 @@ fi
 
 echo "[OK] Python $PYTHON_VERSION found."
 
+echo "Installing Python requirements..."
+
+REQUIREMENTS_FILE="$SCRIPT_DIR/requirements.txt"
+
+if [[ ! -f "$REQUIREMENTS_FILE" ]]; then
+    echo "[ERROR] Requirements file not found: $REQUIREMENTS_FILE"
+    exit 1
+fi
+
+if ! python3 -m pip --version &> /dev/null; then
+    echo "[ERROR] pip is not available for python3."
+    exit 1
+fi
+
+if ! python3 -m pip install -r "$REQUIREMENTS_FILE"; then
+    echo "[ERROR] Could not install Python requirements from $REQUIREMENTS_FILE"
+    exit 1
+fi
+
+echo "[OK] Python requirements installed."
+
 # 5. Initialize post-processed database
 echo "Initializing post-processed database..."
 
