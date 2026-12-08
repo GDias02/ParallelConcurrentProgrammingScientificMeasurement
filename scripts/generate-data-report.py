@@ -21,6 +21,7 @@ from data_report.metrics import (
     METRIC_BY_KEY,
     MONITOR_METRIC_PREFIXES,
     RESEARCH_QUESTIONS,
+    WORKLOAD_FIGURES,
 )
 from data_report.database import (
     ensure_indexes,
@@ -32,18 +33,23 @@ from data_report.database import (
 )
 from data_report.pipeline import analyse_all_runs
 from data_report.summaries import (
+    OverallRank,
     omnibus_tests,
     pairwise_comparisons,
     question_summary,
     rank_groups,
+    rank_overall,
+    relative_values,
     RankedGroup,
     summarise_variant,
+    values_by_group,
 )
 from data_report.tables import (
     comparison_rows,
     data_quality_rows,
     method_rows,
     omnibus_rows,
+    overall_rows,
     question_summary_rows,
     ranking_rows,
     run_rows,
@@ -52,10 +58,12 @@ from data_report.tables import (
     write_csv,
 )
 from data_report.figures import (
+    axis_label,
     configure_matplotlib,
     plot_config_metric,
     plot_latency_ecdf,
     plot_methods,
+    plot_pairs,
 )
 
 
@@ -101,6 +109,7 @@ def write_variant(results: Sequence[RunResult], warmup: int, output: Path) -> No
             return monitor_note
         return latency_note if key.startswith(LATENCY_METRIC_PREFIXES) else throughput_note
 
+    overall: list[OverallRank] = []
     for n_cores in sorted({c.n_cores for c in summaries}):
         suffix = "" if len({c.n_cores for c in summaries}) == 1 else f"-{n_cores}cores"
         for key in FIGURE_METRICS:
@@ -111,9 +120,57 @@ def write_variant(results: Sequence[RunResult], warmup: int, output: Path) -> No
                           n_cores, ecdf_note)
         plot_latency_ecdf(results, warmup, "response", figures / f"ecdf_response{suffix}.svg",
                           n_cores, ecdf_note)
+        # One figure per research question: its headline metric with the answer marked.
+        for question in RESEARCH_QUESTIONS:
+            headline = question.metrics[0]
+            marks = {(e.latency_ms, e.rps, e.group): e.rank == 1 for e in ranked
+                     if e.question == question.key and e.metric == headline
+                     and e.n_cores == n_cores and e.in_first_group}
+            plot_config_metric(
+                results, warmup, METRIC_BY_KEY[headline], figures / f"{question.slug}{suffix}.svg",
+                n_cores, f"{question.key}. {note_for(headline)}\nTriangles: Mann-Whitney U, "
+                f"Holm-adjusted within each rate and latency, alpha = 0.05.",
+                (question.first, marks))
+            # The main figure of the question: every latency and rate combined.
+            overall_ranks = rank_overall(results, warmup, question, n_cores)
+            overall += overall_ranks
+            answer = {(model, primitive): e.rank == 1
+                      for e in overall_ranks if e.metric == headline and e.in_first_group
+                      for model, primitive in [e.group.split("/", 1)]}
+            scope = (window if headline.startswith(LATENCY_METRIC_PREFIXES)
+                     else "whole monitoring recording, JVM start-up included")
+            spec = METRIC_BY_KEY[headline]
+            plot_pairs(
+                relative_values(results, warmup, headline, n_cores),
+                f"{spec.label},\nas a multiple of the median for the\nsame latency and target rate",
+                figures / f"{question.slug}_overall{suffix}.svg",
+                f"{question.key}. Every mocked latency and target rate combined: each run's value "
+                f"(measured in {spec.unit}) is divided by the\nmedian of the six pairs at the same "
+                f"latency and rate, so 1\u00d7 is typical and 2\u00d7 is twice that; {scope}.\n"
+                f"Box: quartiles and median; whiskers: 1.5 IQR; circles: other runs. "
+                f"Triangles: Mann-Whitney U, Holm-adjusted, alpha = 0.05.",
+                (question.first, answer), reference=1.0)
+            # One workload on its own, in the metric's unit.
+            for key, latency, rps in WORKLOAD_FIGURES:
+                if key != question.key:
+                    continue
+                groups = values_by_group(results, warmup, headline).get((latency, rps, n_cores), {})
+                plot_pairs(
+                    {(model, primitive): runs for name, runs in groups.items()
+                     for model, primitive in [name.split("/", 1)]},
+                    axis_label(METRIC_BY_KEY[headline]),
+                    figures / f"{question.slug}_{latency}ms_{rps}rps{suffix}.svg",
+                    f"{question.key}. Mocked latency {latency} ms, target rate {rps:,} req/s: one "
+                    f"value per run; {scope}.\nBox: quartiles and median; whiskers: 1.5 IQR; "
+                    f"circles: other runs. Triangles: Mann-Whitney U, Holm-adjusted, alpha = 0.05.",
+                    (question.first, {(model, primitive): first
+                                      for (lat, rate, name), first in marks.items()
+                                      if (lat, rate) == (latency, rps)
+                                      for model, primitive in [name.split("/", 1)]}))
         for statistic in ("p50", "p99"):
             plot_methods(methods, figures / f"methods_response_{statistic}{suffix}.svg", n_cores,
                          methods_note, statistic)
+    write_csv(tables / "rq_overall.csv", overall_rows(overall))
 
 
 def main() -> None:

@@ -4,7 +4,8 @@ Per configuration and metric: median, quartiles and a distribution-free confiden
 interval of the median. Per context (mocked latency, target rate, cores) and metric, the
 six model + primitive pairs are compared with a Kruskal-Wallis test, then with
 Mann-Whitney U on every pairing (Holm-adjusted, Vargha-Delaney A12 as the effect size),
-and ranked by median to answer the research questions.
+and ranked by median to answer the research questions. The same ranking is also made over
+all contexts at once, on values relative to each context's typical value.
 """
 
 from __future__ import annotations
@@ -138,17 +139,21 @@ class Comparison:
     p_holm: float = math.nan  # Holm over the pairings of one context and metric
 
 
+def mann_whitney(a: F64Array, b: F64Array) -> tuple[float, float]:
+    """Two-sided Mann-Whitney U statistic of ``a`` and its p-value."""
+    if np.all(a == a[0]) and np.all(b == a[0]):
+        return a.size * b.size / 2.0, 1.0
+    test = stats.mannwhitneyu(a, b, alternative="two-sided", method="auto")
+    return float(test.statistic), float(test.pvalue)
+
+
 def compare_samples(
     context: Context, metric: str, group_a: str, group_b: str, a: F64Array, b: F64Array,
 ) -> Comparison | None:
     if a.size < 3 or b.size < 3:
         return None
     median_a, median_b = float(np.median(a)), float(np.median(b))
-    if np.all(a == a[0]) and np.all(b == a[0]):
-        u, p = a.size * b.size / 2.0, 1.0
-    else:
-        test = stats.mannwhitneyu(a, b, alternative="two-sided", method="auto")
-        u, p = float(test.statistic), float(test.pvalue)
+    u, p = mann_whitney(a, b)
     relative = (median_b - median_a) / median_a if median_a != 0 else math.nan
     return Comparison(*context, metric, group_a, group_b, int(a.size), int(b.size),
                       median_a, median_b, relative, u, p, u / (a.size * b.size))
@@ -278,3 +283,81 @@ def question_summary(ranked: Sequence[RankedGroup]) -> list[QuestionSummary]:
     ]
     metric_order = {key: i for i, key in enumerate(dict.fromkeys(e.metric for e in ranked))}
     return sorted(summary, key=lambda s: (s.question, metric_order[s.metric], s.mean_rank, s.group))
+
+
+def relative_values(
+    results: Sequence[RunResult], warmup: int, metric: str, n_cores: int,
+) -> dict[tuple[str, str], F64Array]:
+    """Per-run values pooled over every mocked latency and target rate, per (model, primitive).
+
+    The raw values cannot be pooled: a metric changes far more with the target rate than
+    with the pair. Each value is therefore first divided by the typical value of its own
+    latency and rate combination (the median of the pairs' medians there), so 1 means
+    "typical for that workload" and 2 "twice that". Combinations where the typical value is
+    not positive, or with a single pair, are left out.
+    """
+    by_config: dict[ConfigKey, list[float]] = defaultdict(list)
+    for result in results:
+        value = result.variants[warmup].scalars[metric]
+        if result.run.n_cores == n_cores and math.isfinite(value):
+            by_config[result.run.config].append(value)
+    workloads: dict[tuple[int, int], list[ConfigKey]] = defaultdict(list)
+    for config in by_config:
+        workloads[(config.latency_ms, config.rps)].append(config)
+    pooled: dict[ConfigKey, list[F64Array]] = defaultdict(list)
+    for _, configs in sorted(workloads.items()):
+        typical = float(np.median([np.median(by_config[config]) for config in configs]))
+        if len(configs) < 2 or not typical > 0:
+            continue
+        for config in configs:
+            pair = ConfigKey(config.model, config.primitive, 0, 0, n_cores)
+            pooled[pair].append(np.asarray(by_config[config], dtype=np.float64) / typical)
+    return {(pair.model, pair.primitive): np.concatenate(pooled[pair])
+            for pair in sorted(pooled, key=group_order)}
+
+
+@dataclass(frozen=True, slots=True)
+class OverallRank:
+    question: str
+    n_cores: int
+    metric: str
+    rank: int  # 1 answers the question
+    group: str
+    stats: SummaryStats  # of the values relative to their workload's typical value
+    p_holm_vs_first: float
+    a12_vs_first: float  # P(this pair > first pair) + 0.5 P(tie)
+    in_first_group: bool
+    not_different_from: tuple[str, ...]
+
+
+def rank_overall(
+    results: Sequence[RunResult], warmup: int, question: ResearchQuestion, n_cores: int,
+) -> list[OverallRank]:
+    """The pairs ranked over all workloads at once, on ``relative_values``.
+
+    Mann-Whitney U on every pairing, Holm-adjusted over the pairings of a metric.
+    """
+    ranked: list[OverallRank] = []
+    for metric in question.metrics:
+        groups = {f"{model}/{primitive}": values for (model, primitive), values
+                  in relative_values(results, warmup, metric, n_cores).items()}
+        names = list(groups)
+        pairings = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]
+        raw = [mann_whitney(groups[a], groups[b]) for a, b in pairings]
+        adjusted = holm_adjust([p for _, p in raw])
+        tested: dict[tuple[str, str], tuple[float, float]] = {}
+        for (a, b), (u, _), p_holm in zip(pairings, raw, adjusted, strict=True):
+            a12 = u / (groups[a].size * groups[b].size)
+            tested[(a, b)] = (p_holm, a12)
+            tested[(b, a)] = (p_holm, 1.0 - a12)
+        summaries = {name: summarise(list(values)) for name, values in groups.items()}
+        sign = 1.0 if question.first == "lowest" else -1.0
+        order = sorted(summaries, key=lambda name: (sign * summaries[name].median, name))
+        for rank, name in enumerate(order, start=1):
+            p_holm, a12 = tested.get((name, order[0]), (math.nan, math.nan))
+            ranked.append(OverallRank(
+                question.key, n_cores, metric, rank, name, summaries[name], p_holm, a12,
+                rank == 1 or p_holm >= ALPHA,
+                tuple(other for other in order
+                      if other != name and tested[(name, other)][0] >= ALPHA)))
+    return ranked

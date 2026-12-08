@@ -15,6 +15,7 @@ from .summaries import (
     ALPHA,
     Comparison,
     Omnibus,
+    OverallRank,
     QuestionSummary,
     RankedGroup,
     summarise,
@@ -76,6 +77,27 @@ def ranking_rows(ranked: Sequence[RankedGroup]) -> list[dict[str, object]]:
         "median_ci95_low": entry.stats.median_ci95_low,
         "median_ci95_high": entry.stats.median_ci95_high,
         "relative_to_first": entry.relative_to_first,
+        "p_holm_vs_first": entry.p_holm_vs_first,
+        "a12_p_greater_than_first": entry.a12_vs_first,
+        "in_first_group": entry.in_first_group,
+        "not_different_from": "; ".join(entry.not_different_from),
+    } for entry in ranked]
+
+
+def overall_rows(ranked: Sequence[OverallRank]) -> list[dict[str, object]]:
+    """Pairs ranked over all mocked latencies and target rates; values are relative (x)."""
+    return [{
+        "question": entry.question,
+        "n_cores": entry.n_cores,
+        "metric": entry.metric,
+        "rank": entry.rank,
+        "pair": entry.group,
+        "n_runs": entry.stats.n,
+        "relative_median": entry.stats.median,
+        "relative_q1": entry.stats.q1,
+        "relative_q3": entry.stats.q3,
+        "relative_median_ci95_low": entry.stats.median_ci95_low,
+        "relative_median_ci95_high": entry.stats.median_ci95_high,
         "p_holm_vs_first": entry.p_holm_vs_first,
         "a12_p_greater_than_first": entry.a12_vs_first,
         "in_first_group": entry.in_first_group,

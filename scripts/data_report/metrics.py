@@ -87,6 +87,10 @@ RESEARCH_QUESTIONS: Final[tuple[ResearchQuestion, ...]] = (
                      ("process_energy_j", "process_power_mean_w")),
 )
 
+# Extra figure of a question's headline metric for one workload alone:
+# (question key, mocked latency in ms, target rate in req/s).
+WORKLOAD_FIGURES: Final[tuple[tuple[str, int, int], ...]] = (("RQ1", 0, 1000),)
+
 # Per-run metrics that come from the power and memory monitors.
 MONITOR_METRIC_PREFIXES: Final = ("process_", "system_", "rss_", "memory_")
 # Per-run metrics the warm-up cut applies to; every other metric covers the whole run.

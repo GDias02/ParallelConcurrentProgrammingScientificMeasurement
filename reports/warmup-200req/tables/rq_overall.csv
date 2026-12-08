@@ -1,0 +1,37 @@
+question,n_cores,metric,rank,pair,n_runs,relative_median,relative_q1,relative_q3,relative_median_ci95_low,relative_median_ci95_high,p_holm_vs_first,a12_p_greater_than_first,in_first_group,not_different_from
+RQ1,4,startup_p50_ms,1,fork-join/coroutines,270,0.570944,0.273807,1.08516,0.417629,0.656184,,,True,
+RQ1,4,startup_p50_ms,2,master-worker/virtual-threads,270,0.607299,0.571905,1.02919,0.59652,0.737978,0.000145829,0.604979,False,fork-join/virtual-threads
+RQ1,4,startup_p50_ms,3,fork-join/virtual-threads,270,0.609364,0.568871,1.02165,0.595741,0.750862,0.000162275,0.603347,False,master-worker/virtual-threads
+RQ1,4,startup_p50_ms,4,master-worker/threads,270,1.40537,0.933382,1.80282,1.27376,1.42866,8.94497e-39,0.82823,False,fork-join/threads
+RQ1,4,startup_p50_ms,5,fork-join/threads,264,1.41948,0.926419,1.71607,1.37089,1.45832,4.17302e-39,0.831706,False,master-worker/threads
+RQ1,4,startup_p50_ms,6,master-worker/coroutines,270,1.55438,0.904657,2.22804,1.3543,1.70536,1.00263e-31,0.795542,False,
+RQ1,4,startup_p99_ms,1,master-worker/virtual-threads,270,0.883398,0.680079,1.00364,0.760614,0.911547,,,True,fork-join/virtual-threads
+RQ1,4,startup_p99_ms,2,fork-join/virtual-threads,270,0.884268,0.678895,1.00643,0.749764,0.92356,1,0.505261,True,master-worker/virtual-threads
+RQ1,4,startup_p99_ms,3,fork-join/coroutines,270,0.901206,0.786789,1.51042,0.877475,0.931367,9.3858e-09,0.650151,False,
+RQ1,4,startup_p99_ms,4,master-worker/threads,270,1.05598,0.904845,1.73635,1.0321,1.10625,7.91156e-18,0.72037,False,fork-join/threads
+RQ1,4,startup_p99_ms,5,fork-join/threads,264,1.05873,0.906936,1.74295,1.02314,1.10142,7.91156e-18,0.721366,False,master-worker/threads
+RQ1,4,startup_p99_ms,6,master-worker/coroutines,270,3.17046,1.12669,12.3594,3.04348,3.45621,1.35323e-50,0.876475,False,
+RQ2,4,rss_mean_mib,1,master-worker/virtual-threads,270,1.15793,1.08399,1.23525,1.15445,1.17386,,,True,fork-join/virtual-threads
+RQ2,4,rss_mean_mib,2,fork-join/virtual-threads,270,1.15279,1.10928,1.25046,1.15027,1.16707,0.759287,0.492373,True,master-worker/virtual-threads
+RQ2,4,rss_mean_mib,3,fork-join/coroutines,270,1.01005,1.00346,1.01632,1.00856,1.01191,1.48273e-86,0.0070096,False,
+RQ2,4,rss_mean_mib,4,master-worker/coroutines,270,0.986744,0.975556,0.990855,0.986064,0.987928,9.86231e-89,1.37174e-05,False,
+RQ2,4,rss_mean_mib,5,fork-join/threads,264,0.882177,0.816876,0.91164,0.857252,0.896867,9.96583e-87,0.00356341,False,
+RQ2,4,rss_mean_mib,6,master-worker/threads,270,0.861906,0.80835,0.900454,0.841985,0.882436,1.53776e-87,0.00378601,False,
+RQ2,4,rss_peak_mib,1,master-worker/virtual-threads,270,1.20604,1.00094,1.28757,1.20069,1.2207,,,True,fork-join/virtual-threads
+RQ2,4,rss_peak_mib,2,fork-join/virtual-threads,270,1.20173,1.00212,1.28174,1.19713,1.21401,0.81872,0.494294,True,master-worker/virtual-threads
+RQ2,4,rss_peak_mib,3,fork-join/coroutines,270,1.011,1.00683,1.01963,1.00982,1.01214,2.8658e-13,0.314801,False,
+RQ2,4,rss_peak_mib,4,master-worker/coroutines,270,0.990266,0.987666,0.993567,0.989619,0.991058,7.94049e-68,0.063594,False,
+RQ2,4,rss_peak_mib,5,fork-join/threads,264,0.831935,0.724917,0.991687,0.815808,0.832809,1.74072e-62,0.079335,False,master-worker/threads
+RQ2,4,rss_peak_mib,6,master-worker/threads,270,0.817482,0.712002,0.977122,0.806348,0.822897,2.11743e-65,0.071797,False,fork-join/threads
+RQ3,4,process_energy_j,1,fork-join/threads,264,1.16956,1.05923,1.31987,1.15237,1.17234,,,True,master-worker/threads
+RQ3,4,process_energy_j,2,master-worker/threads,270,1.15376,1.04203,1.29287,1.14859,1.15746,0.11533,0.445328,True,fork-join/threads
+RQ3,4,process_energy_j,3,fork-join/coroutines,270,0.990777,0.882927,1.04029,0.927271,1.00189,2.10729e-61,0.0838103,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,process_energy_j,4,fork-join/virtual-threads,270,0.984889,0.953722,1.00581,0.975478,0.992486,1.89585e-67,0.0628788,False,fork-join/coroutines; master-worker/virtual-threads
+RQ3,4,process_energy_j,5,master-worker/virtual-threads,270,0.978705,0.953229,1.00378,0.968431,0.987562,5.56699e-68,0.0609848,False,fork-join/coroutines; fork-join/virtual-threads
+RQ3,4,process_energy_j,6,master-worker/coroutines,270,0.543971,0.417418,0.588852,0.488954,0.562658,7.07736e-88,0,False,
+RQ3,4,process_power_mean_w,1,fork-join/threads,264,1.16956,1.05923,1.31987,1.15237,1.17234,,,True,master-worker/threads
+RQ3,4,process_power_mean_w,2,master-worker/threads,270,1.15405,1.04203,1.29287,1.14888,1.1575,0.118487,0.445595,True,fork-join/threads
+RQ3,4,process_power_mean_w,3,fork-join/coroutines,270,0.990777,0.882927,1.04029,0.927271,1.00189,2.10729e-61,0.0838103,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,process_power_mean_w,4,fork-join/virtual-threads,270,0.984889,0.953722,1.00581,0.975478,0.992486,1.89585e-67,0.0628788,False,fork-join/coroutines; master-worker/virtual-threads
+RQ3,4,process_power_mean_w,5,master-worker/virtual-threads,270,0.978705,0.953229,1.00378,0.968431,0.987562,5.56699e-68,0.0609848,False,fork-join/coroutines; fork-join/virtual-threads
+RQ3,4,process_power_mean_w,6,master-worker/coroutines,270,0.543971,0.417418,0.588852,0.488954,0.562658,7.07736e-88,0,False,

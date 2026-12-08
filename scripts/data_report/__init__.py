@@ -54,6 +54,10 @@ Research questions (``RESEARCH_QUESTIONS`` in metrics.py; tables rq*.csv, rq_sum
   RQ3 which model + primitive pair consumes the most energy          process_energy_j
 Each question's table ranks the pairs by median within every context; a pair is "in the
 first group" when it is first or not significantly different from the first.
+The main figure of each question (rq*_overall.svg, table rq_overall.csv) combines every
+mocked latency and target rate: each run's value is divided by the typical value of its
+own latency and rate combination (the median of the six pairs' medians there) and the
+ratios are pooled, one box per pair. The rq*.svg figures show the same per context.
 Throughput is kept as a validity check: every configuration reaches its target rate.
 
 Definitions
