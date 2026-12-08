@@ -21,7 +21,7 @@ def parse_args() -> argparse.Namespace:
                         default=int(os.environ.get("DURATION_SECONDS", "50")))
     parser.add_argument("--warmup-requests", type=int, nargs="*", default=[200],
                         help="warm-up cuts to report: the first N requests of each run are left "
-                             "out of the latency metrics; each greater than zero (default: 200)")
+                             "out of the latency metrics; 0 keeps every request (default: 200)")
     parser.add_argument("--expected-runs", type=int,
                         default=int(os.environ.get("NUMBER_OF_RUNS", "30")))
     parser.add_argument("--local-timezone", default="Europe/Lisbon",

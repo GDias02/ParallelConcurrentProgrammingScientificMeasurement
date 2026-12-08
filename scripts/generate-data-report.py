@@ -31,6 +31,7 @@ from data_report.database import (
     REQUEST_INDEX,
     RowLayoutError,
 )
+from data_report.analysis import analyse_run_task
 from data_report.pipeline import analyse_all_runs
 from data_report.summaries import (
     OverallRank,
@@ -96,7 +97,8 @@ def write_variant(results: Sequence[RunResult], warmup: int, output: Path) -> No
     write_csv(tables / "rq_summary.csv",
               question_summary_rows(question_summary(ranked), RESEARCH_QUESTIONS))
 
-    window = f"first {warmup} requests of each run dropped"
+    window = (f"first {warmup} requests of each run dropped" if warmup
+              else "no warm-up cut, all requests of each run")
     box = "Box: quartiles and median of the per-run values; whiskers: 1.5 IQR; circles: other runs"
     latency_note = f"{box}; {window}."
     throughput_note = f"{box}; all requests of the run."
@@ -179,8 +181,8 @@ def main() -> None:
     if not database.is_file():
         raise SystemExit(f"Database not found: {database}")
     warmups = tuple(sorted(set(args.warmup_requests)))
-    if not warmups or warmups[0] <= 0:
-        raise SystemExit("--warmup-requests needs at least one value, each greater than zero")
+    if not warmups or warmups[0] < 0:
+        raise SystemExit("--warmup-requests needs at least one value, none negative")
     settings = AnalysisSettings(args.duration_seconds, warmups, args.local_timezone)
     output: Path = args.output
     cache: Path = args.cache or output / "run-results.pkl"
@@ -214,7 +216,8 @@ def main() -> None:
         if missing:
             print(f"[WARNING] {len(missing)} runs have no request rows: {missing[:5]}...")
     try:
-        results = analyse_all_runs(database, runs, settings, cache, max(1, args.jobs), row_ranges)
+        results = analyse_all_runs(analyse_run_task, database, runs, settings, cache,
+                                   max(1, args.jobs), row_ranges)
     except RowLayoutError as error:
         raise SystemExit(f"[ERROR] {error}") from None
     if not results:

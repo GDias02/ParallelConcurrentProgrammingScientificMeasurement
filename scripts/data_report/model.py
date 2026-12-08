@@ -62,7 +62,7 @@ class RunInfo:
 @dataclass(frozen=True, slots=True)
 class AnalysisSettings:
     duration_s: int
-    warmup_requests: tuple[int, ...]  # requests dropped per run; all greater than zero
+    warmup_requests: tuple[int, ...]  # requests dropped per run; 0 = no warm-up cut
     local_timezone: str
 
     def fingerprint(self) -> tuple[object, ...]:

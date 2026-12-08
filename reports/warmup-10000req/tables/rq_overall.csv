@@ -1,0 +1,43 @@
+question,n_cores,metric,rank,pair,n_runs,relative_median,relative_q1,relative_q3,relative_median_ci95_low,relative_median_ci95_high,p_holm_vs_first,a12_p_greater_than_first,in_first_group,not_different_from
+RQ1,4,startup_p50_ms,1,fork-join/coroutines,270,0.571997,0.273094,1.1075,0.416346,0.655767,,,True,
+RQ1,4,startup_p50_ms,2,master-worker/virtual-threads,270,0.597575,0.541517,1.02843,0.587553,0.733784,0.00150525,0.58989,False,fork-join/virtual-threads
+RQ1,4,startup_p50_ms,3,fork-join/virtual-threads,270,0.598766,0.537239,1.0207,0.586695,0.747655,0.00112049,0.592922,False,master-worker/virtual-threads
+RQ1,4,startup_p50_ms,4,master-worker/threads,270,1.41067,0.933943,1.85251,1.27523,1.43656,1.76056e-39,0.831262,False,fork-join/threads
+RQ1,4,startup_p50_ms,5,fork-join/threads,264,1.42655,0.926826,1.80745,1.37776,1.50943,1.59748e-39,0.833502,False,master-worker/threads; master-worker/coroutines
+RQ1,4,startup_p50_ms,6,master-worker/coroutines,270,1.55275,0.882018,2.23253,1.35513,1.70341,1.24493e-30,0.790261,False,fork-join/threads
+RQ1,4,startup_p99_ms,1,master-worker/virtual-threads,270,0.867666,0.672452,0.990682,0.780114,0.90514,,,True,fork-join/virtual-threads
+RQ1,4,startup_p99_ms,2,fork-join/virtual-threads,270,0.868003,0.673179,1.00153,0.759396,0.922042,0.967182,0.517428,True,master-worker/virtual-threads
+RQ1,4,startup_p99_ms,3,fork-join/coroutines,270,1.05527,0.806171,1.51313,1.03116,1.0716,4.94871e-20,0.734499,False,master-worker/threads; fork-join/threads
+RQ1,4,startup_p99_ms,4,master-worker/threads,270,1.06142,0.92482,1.83572,1.02972,1.12158,3.7074e-20,0.73546,False,fork-join/coroutines; fork-join/threads
+RQ1,4,startup_p99_ms,5,fork-join/threads,264,1.07087,0.926891,1.83985,1.0345,1.11738,5.46893e-20,0.73534,False,fork-join/coroutines; master-worker/threads
+RQ1,4,startup_p99_ms,6,master-worker/coroutines,270,3.19192,0.94444,12.4598,3.0068,3.50863,5.13565e-38,0.825706,False,
+RQ2,4,rss_mean_mib,1,master-worker/virtual-threads,270,1.15793,1.08399,1.23525,1.15445,1.17386,,,True,fork-join/virtual-threads
+RQ2,4,rss_mean_mib,2,fork-join/virtual-threads,270,1.15279,1.10928,1.25046,1.15027,1.16707,0.759287,0.492373,True,master-worker/virtual-threads
+RQ2,4,rss_mean_mib,3,fork-join/coroutines,270,1.01005,1.00346,1.01632,1.00856,1.01191,1.48273e-86,0.0070096,False,
+RQ2,4,rss_mean_mib,4,master-worker/coroutines,270,0.986744,0.975556,0.990855,0.986064,0.987928,9.86231e-89,1.37174e-05,False,
+RQ2,4,rss_mean_mib,5,fork-join/threads,264,0.882177,0.816876,0.91164,0.857252,0.896867,9.96583e-87,0.00356341,False,
+RQ2,4,rss_mean_mib,6,master-worker/threads,270,0.861906,0.80835,0.900454,0.841985,0.882436,1.53776e-87,0.00378601,False,
+RQ2,4,rss_peak_mib,1,master-worker/virtual-threads,270,1.20604,1.00094,1.28757,1.20069,1.2207,,,True,fork-join/virtual-threads
+RQ2,4,rss_peak_mib,2,fork-join/virtual-threads,270,1.20173,1.00212,1.28174,1.19713,1.21401,0.81872,0.494294,True,master-worker/virtual-threads
+RQ2,4,rss_peak_mib,3,fork-join/coroutines,270,1.011,1.00683,1.01963,1.00982,1.01214,2.8658e-13,0.314801,False,
+RQ2,4,rss_peak_mib,4,master-worker/coroutines,270,0.990266,0.987666,0.993567,0.989619,0.991058,7.94049e-68,0.063594,False,
+RQ2,4,rss_peak_mib,5,fork-join/threads,264,0.831935,0.724917,0.991687,0.815808,0.832809,1.74072e-62,0.079335,False,master-worker/threads
+RQ2,4,rss_peak_mib,6,master-worker/threads,270,0.817482,0.712002,0.977122,0.806348,0.822897,2.11743e-65,0.071797,False,fork-join/threads
+RQ3,4,process_energy_j,1,fork-join/threads,264,1.16956,1.05923,1.31987,1.15237,1.17234,,,True,master-worker/threads
+RQ3,4,process_energy_j,2,master-worker/threads,270,1.15376,1.04203,1.29287,1.14859,1.15746,0.11533,0.445328,True,fork-join/threads
+RQ3,4,process_energy_j,3,fork-join/coroutines,270,0.990777,0.882927,1.04029,0.927271,1.00189,2.10729e-61,0.0838103,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,process_energy_j,4,fork-join/virtual-threads,270,0.984889,0.953722,1.00581,0.975478,0.992486,1.89585e-67,0.0628788,False,fork-join/coroutines; master-worker/virtual-threads
+RQ3,4,process_energy_j,5,master-worker/virtual-threads,270,0.978705,0.953229,1.00378,0.968431,0.987562,5.56699e-68,0.0609848,False,fork-join/coroutines; fork-join/virtual-threads
+RQ3,4,process_energy_j,6,master-worker/coroutines,270,0.543971,0.417418,0.588852,0.488954,0.562658,7.07736e-88,0,False,
+RQ3,4,process_power_mean_w,1,fork-join/threads,264,1.16956,1.05923,1.31987,1.15237,1.17234,,,True,master-worker/threads
+RQ3,4,process_power_mean_w,2,master-worker/threads,270,1.15405,1.04203,1.29287,1.14888,1.1575,0.118487,0.445595,True,fork-join/threads
+RQ3,4,process_power_mean_w,3,fork-join/coroutines,270,0.990777,0.882927,1.04029,0.927271,1.00189,2.10729e-61,0.0838103,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,process_power_mean_w,4,fork-join/virtual-threads,270,0.984889,0.953722,1.00581,0.975478,0.992486,1.89585e-67,0.0628788,False,fork-join/coroutines; master-worker/virtual-threads
+RQ3,4,process_power_mean_w,5,master-worker/virtual-threads,270,0.978705,0.953229,1.00378,0.968431,0.987562,5.56699e-68,0.0609848,False,fork-join/coroutines; fork-join/virtual-threads
+RQ3,4,process_power_mean_w,6,master-worker/coroutines,270,0.543971,0.417418,0.588852,0.488954,0.562658,7.07736e-88,0,False,
+RQ3,4,system_energy_j,1,fork-join/threads,264,1.10945,1.08581,1.28668,1.10669,1.11233,,,True,
+RQ3,4,system_energy_j,2,master-worker/threads,270,1.09605,1.08053,1.26539,1.09459,1.09791,0.0010587,0.408768,False,
+RQ3,4,system_energy_j,3,fork-join/virtual-threads,270,0.996617,0.959616,1.00108,0.994232,0.997916,5.79057e-88,0.000294613,False,master-worker/virtual-threads; fork-join/coroutines
+RQ3,4,system_energy_j,4,master-worker/virtual-threads,270,0.995112,0.957873,1.00165,0.993421,0.997029,5.79057e-88,0.000112233,False,fork-join/virtual-threads; fork-join/coroutines
+RQ3,4,system_energy_j,5,fork-join/coroutines,270,0.986377,0.936745,1.03926,0.981009,0.993852,1.89527e-83,0.0136644,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,system_energy_j,6,master-worker/coroutines,270,0.808853,0.73708,0.858407,0.753677,0.819741,5.79057e-88,0,False,

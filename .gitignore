@@ -42,3 +42,5 @@ __pycache__/
 benchmark.pid
 report-test/
 .mypy_cache/
+
+!figures/rq.pdf

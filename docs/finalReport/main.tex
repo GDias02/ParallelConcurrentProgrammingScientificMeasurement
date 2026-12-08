@@ -6,6 +6,12 @@
 \settopmatter{printacmref=false} % Removes citation information below abstract
 \renewcommand\footnotetextcopyrightpermission[1]{} % removes footnote with conference information in first column
 \usepackage{array}
+\usepackage{booktabs}
+\usepackage{xurl} % lets the long repository URL break across lines
+
+%% Draft helper: red markers for information still missing. Remove before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\us}{\,\textmu s}
 
 %% end of the preamble, start of the body of the document source.
 \begin{document}
@@ -18,156 +24,290 @@
   Programação Paralela e Concorrente \\
   Mestrado em \{Engenharia Informática\} \\
   Faculdade de Ciências, Universidade de Lisboa}
+ \city{Lisboa}
+ \country{Portugal}
  }
 \email{fc57163@alunos.ciencias.ulisboa.pt}
 
-
 \begin{abstract}
-This report describes an ongoing study of how JVM concurrency primitives (threads, virtual threads and Kotlin coroutines) and concurrency models (master/worker, fork/join) affect the throughput, latency, memory and energy footprint of a load tester written in Kotlin. We present the design of a reproducible, open-system experiment with a mocked system under test, the design decisions and trade-offs made so far, and the work that remains. The answer matters to JVM and framework developers choosing a concurrency strategy, and to performance testing system designers.
+A load tester is itself a demanding concurrent program: it must issue requests on schedule while the system under test responds. We study how the choice of concurrency model (fork/join, master/worker) and JVM concurrency primitive (platform threads, virtual threads, Kotlin coroutines) affects a Kotlin open-system load tester. We built the six model--primitive pairs, ran each against a mocked system under test at three target rates and three mocked latencies (1,614 runs of 50\,s on 4 cores), and compared the pairs with non-parametric tests. All pairs sustained the target rate, so the pairs differ in cost, not in throughput. No pair has the lowest start-up latency at every rate: virtual threads are fastest at 1,000\,req/s and fork/join with coroutines at 50,000\,req/s. Virtual threads use the most memory (about 15\% above the typical pair) and platform threads the most energy (10--17\% above). Master/worker with coroutines uses the least energy, but pays with the worst tail latency. Due to our systems' design, concurrency primitive matters more than the concurrency model.
 \end{abstract}
 
 \pagestyle{plain} % removes running headers
 
 \maketitle
 
+%% ===================================================================
 \section{Introduction}
 
-\noindent\textbf{Context.} The JVM now offers several ways of expressing concurrency: platform threads, virtual threads and, on Kotlin, coroutines. These primitives can be combined with different concurrency models, such as master/worker, fork/join or actors. At the same time, load and performance testing tools (e.g.\ Vegeta~\cite{vegeta}, k6~\cite{k6}, JMeter~\cite{jmeter} and Locust~\cite{locust}) must generate large numbers of concurrent requests while measuring the system under test accurately. A load tester is therefore itself a demanding concurrent program, whose design directly affects the validity of what it measures. \\
+\noindent\textbf{Context.} The JVM now offers several ways of expressing concurrency: platform threads, virtual threads and, on Kotlin, coroutines. These primitives can be combined with different concurrency models, such as master/worker or fork/join. Load and performance testing tools (e.g.\ Vegeta~\cite{vegeta}, k6~\cite{k6}, JMeter~\cite{jmeter} and Locust~\cite{locust}) must generate large numbers of concurrent requests while measuring the system under test accurately. A load tester is therefore itself a demanding concurrent program, whose design directly affects the validity of what it measures.
 
-\noindent \textbf{Problem.} We wish to understand how the choice of concurrency primitive and concurrency model influences the performance of a load tester in the JVM. \\
-
+\smallskip
 \noindent\textbf{Motivation.} We believe the study is relevant to two audiences: (i) people interested in the JVM, such as JVM developers, framework designers and mobile developers; and (ii) people interested in system testing, such as testing engineers, framework designers and researchers. To the best of our knowledge, prior work compares threads, virtual threads and coroutines~\cite{sadaraboina2021performance,beronic2022comparison,safronov2024kotlin}, but none does so across concurrency \emph{models}, nor in the context of a load testing system. \\
 
-\noindent\textbf{Goals.} The study addresses the following research questions (RQ), each about the six combinations of a concurrency model with a concurrency primitive:
+\smallskip
+\noindent\textbf{Research questions.} We study the six pairs formed by one concurrency model and one concurrency primitive:
 \begin{itemize}
-  \item \textbf{RQ1.} What concurrency-model and concurrency-primitive pair has the lowest start-up latency?
-  \item \textbf{RQ2.} What concurrency-model and concurrency-primitive pair consumes the most memory?
-  \item \textbf{RQ3.} What concurrency-model and concurrency-primitive pair consumes the most energy?
+  \item \textbf{RQ1.} Which pair has the lowest start-up latency (the delay between issuing a request and starting its execution)?
+  \item \textbf{RQ2.} Which pair consumes the most memory?
+  \item \textbf{RQ3.} Which pair consumes the most energy?
 \end{itemize}
-The main goal of this report is to document the design of the experiment and of the load tester, to justify the decisions taken, and to describe the work that remains to be done. \\
+Our proposal asked whether coroutines or fork/join yield higher \emph{throughput}. The final design makes throughput constant by construction (Section~\ref{sec:system}), so we replaced those questions; they and their hypotheses could not be tested. The questions above were formulated after this design was fixed, and we treat the study as exploratory rather than state hypotheses after the fact. For each question we report the full ranking, not only its first place.
 
-\noindent\textbf{Outline.} The remainder of this document is organised as follows. Section~\ref{sec:background} presents the background concepts. Section~\ref{sec:relatedwork} discusses related work. Section~\ref{sec:design} describes the design of the experiment, and Section~\ref{sec:system} the design of the load tester and the trade-offs behind it. Section~\ref{sec:conclusions} presents the remaining work, a plan, and our conclusions.
-
+%% ===================================================================
 \section{Background} \label{sec:background}
 
-\noindent\textbf{Load testing and performance testing.} Although often used interchangeably, load testing and performance testing are distinct activities~\cite{jiang2015survey}. % TODO: replace with the exact definitions given in Jiang and Hassan's survey.
-Load testing assesses the behaviour of a system under load, whereas performance testing is concerned with measuring performance metrics such as throughput, response time and resource utilisation. Since this project is about concurrency and parallelism, we focus on the performance-testing perspective: the object of study is how efficiently a tester can \emph{generate load and measure performance}.
+\noindent\textbf{Load and performance testing.} Load testing assesses the behaviour of a system under load, whereas performance testing measures metrics such as throughput, response time and resource use~\cite{jiang2015survey}. We take the performance-testing view: the object of study is how efficiently a tester \emph{generates load and measures} it.
 
-\medskip
+\smallskip
+\noindent\textbf{Open and closed systems.} In a \emph{closed} system, each client issues a new request only after the previous response arrives, so the number of requests in flight is bounded. In an \emph{open} system, requests arrive independently of earlier completions. The two can lead to very different conclusions about the same system~\cite{schroeder2006open}.
 
-\noindent\textbf{Open and closed systems.} In a \emph{closed} system, each client issues a new request only after the response to its previous request has arrived, so the number of requests in flight is bounded by the number of clients. In an \emph{open} system, new requests arrive independently of the completion of earlier ones~\cite{schroeder2006open}. The distinction is central to load testing, since the two models can lead to very different conclusions about the same system~\cite{schroeder2006open}.
+\smallskip
+\noindent\textbf{JVM concurrency primitives.} Platform threads are scheduled by the operating system. Virtual threads (Java 21) are lightweight threads managed by the JVM and multiplexed onto a small pool of carrier threads~\cite{jep444}. Kotlin coroutines are suspendable computations from the \texttt{kotlinx.coroutines} library, run by a dispatcher on a pool of threads~\cite{kotlincoroutinesguide}.
 
-\medskip
+\smallskip
+\noindent\textbf{Concurrency models.} In \emph{master/worker}, a master distributes work to a set of workers. In \emph{fork/join}, tasks are split into subtasks that are later joined. The two impose different synchronisation patterns.
 
-\noindent\textbf{JVM concurrency primitives.} Platform threads are scheduled by the operating system. Virtual threads, introduced in Java 21, are lightweight threads managed by the JVM and multiplexed onto a small pool of carrier threads~\cite{jep444}. Kotlin coroutines are Kotlin's lightweight threads provided by the \texttt{kotlinx.coroutines} library \cite{kotlincoroutinesguide}.
-
-\medskip
-
-\noindent\textbf{Concurrency models.} In \emph{master/worker}, a master distributes work to a set of workers. In \emph{fork/join}, tasks are recursively split into subtasks that are later joined. Each model imposes a different synchronisation patterns, which is what we expect to influence performance .
-
+%% ===================================================================
 \section{Related Work} \label{sec:relatedwork}
 
-\noindent\textbf{Comparisons of concurrency primitives.} Sadaraboina~\cite{sadaraboina2021performance} analyses Kotlin's concurrency primitives, but in the context of large-scale Android applications. Beronić et al.~\cite{beronic2022comparison} compare structured concurrency constructs in Java and Kotlin, namely virtual threads and coroutines. These works provide the basis for our choice of primitives and a good source of benchmarking practices, but they evaluate primitives in isolation. They do not vary the surrounding concurrency model, and they do not consider a load testing workload.
+\noindent\textbf{Concurrency primitives.} Sadaraboina~\cite{sadaraboina2021performance} studies Kotlin coroutines for large Android applications. Beronić et al.~\cite{beronic2022comparison} and Safronov~\cite{safronov2024kotlin} compare Java virtual threads with Kotlin coroutines. These works evaluate primitives in isolation: they neither vary the surrounding concurrency model nor consider a load generator, and none reports energy.
 
-\medskip
+\smallskip
+\noindent\textbf{Load testing.} Jiang and Hassan~\cite{jiang2015survey} survey load testing of large systems; Schroeder et al.~\cite{schroeder2006open} show that open and closed generators can lead to different conclusions, which guided our open-system design. Zhang et al.~\cite{zhang2016treadmill} show that load testers can distort tail-latency measurements themselves. Popular tools~\cite{vegeta,k6,jmeter,locust} document little of their internal concurrency design.
 
-\noindent\textbf{Benchmarking methodology.} Georges et al.~\cite{statisticallyRigorousJava} show how to evaluate Java performance in a statistically rigorous way. This is the methodological reference for our experiment (Section~\ref{sec:design}), and we intend to apply it to Kotlin. 
+\smallskip
+\noindent\textbf{Methodology.} Georges et al.~\cite{statisticallyRigorousJava} show that JVM measurements need repeated invocations and statistical summaries; Kalibera and Jones~\cite{kalibera2013rigorous} discuss how to choose repetitions. Arcuri and Briand~\cite{arcuri2011practical} recommend the Mann--Whitney U test. For energy, we use PowerJoular~\cite{noureddine2022powerjoular}, which builds on Intel RAPL, whose accuracy Khan et al.~\cite{khan2018rapl} evaluate.
 
-\medskip
+\smallskip
+\noindent\textbf{What this study adds.} To our knowledge, this is the first comparison of concurrency primitives \emph{and} models inside a single-node load generator, reporting latency, memory and energy together.
 
-\noindent\textbf{Load testing.} Jiang and Hassan~\cite{jiang2015survey} survey the research and practice of load testing large-scale systems. Our initial literature search was centred on benchmarking concurrency primitives, and reading this survey made us realise that we had conflated load testing with performance testing, which led us to rethink both the literature and the design of the system (Section~\ref{sec:system}). Schroeder et al.~\cite{schroeder2006open} warn that open and closed workload generators can yield very different results, and this work ultimately guided our experimental design.
+%% ===================================================================
+\section{Methodology} \label{sec:design}
 
-\medskip
+\subsection{The Load Tester} \label{sec:system}
 
-\noindent\textbf{Gap.} Popular load testing tools such as Vegeta, k6, JMeter and Locust~\cite{vegeta,k6,jmeter,locust} are widely used, but we found little documentation about their internal design, and little literature on how to design a performance tester. A plausible reason is the number of limitations such tools face~\cite{zhang2016treadmill}, and the most widely adopted answer seems to be distributing the load generation over several machines. To the best of our knowledge, the impact of concurrency primitives and concurrency models on the performance of a single-node load tester has not been studied. 
+\noindent\textbf{Open-system pacer.} The tester issues requests at a fixed target rate without waiting for earlier responses. Every millisecond, the pacer computes how many requests should have been issued so far and issues the missing ones at once. Issuing a request only hands it to an executor (or launches a coroutine) and never blocks. A pair that cannot keep up therefore does not slow the pacer: overload shows as \emph{start-up latency}, not as lost requests. This makes throughput about the same for every pair by design, and we report it only as a validity check.
 
-\section{Experimental Design} \label{sec:design}
+\smallskip
+\noindent\textbf{Mocked system under test.} We mock the system under test so that the tester is the only object of study~\cite{schroeder2006open}. Each request is one of four operations, drawn from a seeded per-thread random stream (64\% READ, 25\% CREATE, 6\% DELETE, 5\% UPDATE). A request first waits the configured mocked latency and then a base time drawn uniformly, in whole milliseconds, from a range that depends on its operation: 1--5\,ms for READ, 2--10\,ms for CREATE, 5--15\,ms for UPDATE and 6--15\,ms for DELETE. Threads and virtual threads wait with the blocking \texttt{Thread.sleep}; coroutines with the suspending \texttt{delay}. One request in a thousand is not delivered and waits only 1--3\,ms.
 
-\subsection{Reproducibility}
+\smallskip
+\noindent\textbf{The six pairs.} Both models split the target rate over four pacers, one per available processor, each issuing a quarter of the rate. Every request runs in its own thread, virtual thread or coroutine, and its measurements go through a bounded queue to a single database writer. In master/worker, the master starts the four workers and waits for them. In fork/join, a task whose rate exceeds a quarter of the target forks into two subtasks and joins them, until four leaves remain; each leaf then paces requests exactly as a worker does. Platform threads come from a cached thread pool and virtual threads are created one per request. Coroutines differ between the models: master/worker launches them in the scope of \texttt{runBlocking}, so pacers, requests and the database writer share one thread, whereas fork/join launches requests in a separate scope that runs on the default dispatcher, a pool of four threads.
 
-Our main concern when designing the experiment was reproducibility. We therefore created a Gradle project, which allows us to control dependencies and JVM flags in a single place. We also follow the following practices:
-\begin{itemize}
-  \item fixed garbage collector and heap size;
-  \item force a garbage collection before the benchmark starts;
-  \item keep the same JVM implementation, JDK and compiler versions throughout;
-  \item provide scripts that ensure that the same conditions hold before every run.
-\end{itemize}
+\smallskip
+\noindent\textbf{Request generation.} Each thread derives its own seed from a single ``mother'' seed, which avoids contention on a shared generator. The same mother seed always yields the same per-thread request streams, although their interleaving across threads is not fixed.
 
-\subsection{Variables and Setup}
+\subsection{Variables}
 
-Table~\ref{tab:vars} summarises the variables of the experiment, as defined in the project proposal. Throughput, latency and memory will be measured through microbenchmarking and \texttt{time}, and energy through \texttt{powercap}/\texttt{scaphandre}.
+Table~\ref{tab:vars} lists the variables. The proposal also planned 1, 2 and 8 cores and a rate of 100\,req/s; only 4 cores were run, and 100\,req/s was dropped. The combinatorial calculations were too big and made it impossible to store all data on disk given our setup.
 
-\begin{table}[h]
+\begin{table}[t]
   \caption{Variables of the experiment.}
   \label{tab:vars}
   \small
-  \begin{tabular}{>{\raggedright}p{2.1cm}p{5.3cm}}
-    \hline
+  \begin{tabular}{>{\raggedright}p{1.7cm}p{5.9cm}}
+    \toprule
     \textbf{Type} & \textbf{Variables} \\
-    \hline
-    Independent & CPU cores (1, 2, 4, 8); target rate (100, 1k, 10k, 50k req/s); mocked external latency (0, 10, 50~ms); primitive; concurrency model \\
-    Dependent & Max.\ sustainable throughput; latency; memory; energy \\
-    Constant & Machine, random seeds, Kotlin compiler, JVM version, running processes \\
-    \hline
+    \midrule
+    Independent & Concurrency model (fork/join, master/worker); primitive (platform threads, virtual threads, coroutines); target rate (1k, 10k, 50k\,req/s); mocked latency (0, 10, 50\,ms) \\
+    Dependent & Start-up latency; response time; RSS memory; process energy and power; achieved rate (validity check) \\
+    Constant & Machine, 4 CPU cores, JDK and Kotlin versions, GC and heap size (4\,GiB), run length (50\,s), request mix and seeds \\
+    \bottomrule
   \end{tabular}
 \end{table}
 
-The experiments run on a Dell Precision 3660 (Intel i7-12700K, 16~GiB RAM, 512~GB NVMe SSD) under Ubuntu 24.04 LTS (kernel 7.0.0-24-generic), with Kotlin 2.4.21 and OpenJDK 25.
+\subsection{Measurements}
 
-\section{System Design} \label{sec:system}
+\noindent\textbf{Latency.} Before handing a request over, the pacer records \texttt{System.nanoTime()}. Start-up latency is the time from that moment until the request's thread, virtual thread or coroutine starts running; response time is the duration of the mocked call, measured inside the request.
 
-\subsection{Open-System Load Generation}
+\smallskip
+\noindent\textbf{Memory.} The resident set size (RSS) of the JVM process, sampled twice per second with \texttt{ps}.
 
-Following Schroeder et al.~\cite{schroeder2006open}, we adopted an \emph{open} system. A closed system waits for each client's response before sending a new request, which quickly caps the throughput that can be analysed and would make the experiment uninteresting. In an open system, the tester keeps issuing requests without waiting for the system under test to answer.
+\smallskip
+\noindent\textbf{Energy.} PowerJoular~2.0.0~\cite{noureddine2022powerjoular} samples once per second the CPU package power from RAPL and attributes it to the process in proportion to its share of CPU time. Process energy is the sum of these samples over the run. Because this attribution is a model, we also report the energy of the whole package.
 
-\subsection{Mocked System Under Test}
+\smallskip
+\noindent\textbf{Throughput.} The ratio of requests issued, and of requests started, within the 50\,s window to $\textit{rate} \times 50$.
 
-We chose to mock the system under test. With a complex system that we do not own, and which we would also have to deploy, it would be hard to tell where the real bottleneck lies (e.g., tester design, OS, socket managment). Mocking the external calls, with a configurable latency, isolates the load tester as the object of study.
+\subsection{Experimental Setup}
 
-\subsection{Request Generation: Performance versus Reproducibility}
+\noindent\textbf{Platform.} Dell Precision 3660, Intel i7-12700K (8 performance and 4 efficiency cores, 20 hardware threads), 16\,GiB RAM, Ubuntu 24.04 LTS (kernel 7.0.0-24-generic), OpenJDK~25, Kotlin~2.4.21. The JVM was limited to four processors with \texttt{-XX:ActiveProcessorCount=4}, which sizes its thread pools and garbage collector for four cores; threads were not pinned, so the operating system could schedule them on any core. Every run used the G1 collector with four GC threads and a fixed 4\,GiB heap (\texttt{-Xms} equal to \texttt{-Xmx}) whose young generation was fixed at one third; the heap was not pre-touched. The machine ran in Ubuntu's Performance power mode, with Wi-Fi, Ethernet and Bluetooth turned off, automatic suspend disabled and no user applications open, and was left untouched during the experiment.
 
-Request generation required a trade-off between performance and reproducibility.
-\begin{enumerate}
-  \item \emph{Pre-generated requests.} We first considered generating the requests beforehand and assigning to each thread an index from which to collect them. This moved the bottleneck to the database.
-  \item \emph{Seeded generation.} We then opted to generate requests on the fly from a seed. Sharing a single random number generator among all threads, or protecting it with locks, would create a clear contention bottleneck.
-  \item \emph{Per-thread seeds.} Our solution is to derive a seed for each thread from a single ``mother'' seed. Providing a stricter reproducibility, since the interleaving of requests across threads is no longer fixed.
-\end{enumerate}
-It was essential that different threads use different seeds. Response time varies with the type of request, so if all requests were identical the measured values would be biased. Although we traded some reproducibility for performance, we believe that this method still provides enough of it, as the same mother seed always yields the same set of per-thread request streams.
+\smallskip
+\noindent\textbf{Repetitions.} Each of the 54 configurations (6 pairs $\times$ 3 rates $\times$ 3 latencies) ran 30 times, each run in a fresh JVM, as Georges et al.\ recommend~\cite{statisticallyRigorousJava}. One configuration (fork/join with threads, 10\,ms, 50k\,req/s) has 24 runs, for 1,614 runs in total due to failures during the experiment. Thirty runs proved enough: the 95\% confidence interval of the median spans less than 5\% of the median in 45 of 54 configurations for start-up latency, 47 for memory and 53 for energy. Run order was not randomised: the 30 runs of a configuration ran back to back, and configurations followed a fixed order (pair, then mocked latency, then rate). There was no cool-down between runs beyond resetting the database.
 
-\subsection{Current Implementation}
+\smallskip
+\noindent\textbf{Warm-up.} A garbage collection is forced before each run. To choose how many initial requests to exclude from the latency metrics, we divided each run's start-up latency over successive ranges of request positions by the same run's value over its second half (Figure~\ref{fig:warmup}). The first requests are up to three orders of magnitude slower than this steady level. We exclude the first 10,000 requests of each run: from that position on, the median start-up latency stays within 25\% of its steady level in 44 of 54 configurations (Table~\ref{tab:warmup}). At 50,000\,req/s settling takes longer, but a 25,000 cut would discard half of each 1,000\,req/s run, and statistics over the remaining requests are typically already within 1\% of the steady level. Memory and energy cannot be trimmed this way (Section~\ref{sec:threats}).
 
-Designing these systems proved to be non-trivial. At the moment we have a single implementation, which combines the master/worker model with Kotlin coroutines. We believe that porting it to the other primitives should be comparatively simple, since the overall design is the real challenge.
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/position_curve_startup_by_rate.pdf}
+  \caption{Start-up latency by the position of the request in its run, as a multiple of the same run's steady level (its second half): median (top) and 99th percentile (bottom) of the requests in each range of positions. Lines are medians over runs and bands are quartiles; the grey band is within 25\% of steady; dotted lines mark cuts of 6,300, 10,000 and 25,000 requests. The mocked latency barely changes these curves, so its three values are pooled and only the target rates are compared.}
+  \label{fig:warmup}
+\end{figure*}
 
-\section{Forthcoming Work and Conclusions} \label{sec:conclusions}
+\begin{table}[t]
+  \caption{Configurations (of 18 per rate) whose median start-up latency has settled once the first requests are excluded, i.e.\ stays within 25\% of its steady level for the rest of the run.}
+  \label{tab:warmup}
+  \small
+  \begin{tabular}{rccc}
+    \toprule
+    \textbf{Requests excluded} & \textbf{1k\,req/s} & \textbf{10k\,req/s} & \textbf{50k\,req/s} \\
+    \midrule
+    200    & 0  & 0  & 0  \\
+    6,300  & 17 & 11 & 4  \\
+    10,000 & 18 & 17 & 9  \\
+    25,000 & 18 & 18 & 13 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
-\subsection{Remaining Work}
+\subsection{Statistical Analysis} \label{sec:stats}
 
-The following tasks remain:
+\noindent\textbf{Unit of analysis.} Requests within a run are not independent, so each run is reduced to one value per metric (e.g.\ its median start-up latency), and statistics are computed over runs~\cite{statisticallyRigorousJava}. Individual requests are used only to draw distributions.
+
+\smallskip
+\noindent\textbf{Per workload.} We call a combination of rate and mocked latency a \emph{workload}. Latency distributions are skewed and we have no evidence that per-run values are normal, so all tests are non-parametric. Within each workload and metric, a Kruskal--Wallis test checks whether the six pairs differ at all; two-sided Mann--Whitney U tests~\cite{arcuri2011practical} then compare all 15 pairings, with Holm's correction~\cite{holm1979simple}. Pairs are ranked by median; a pair is \emph{in the first group} if it is first or not significantly different from the first (Holm-adjusted $p \geq 0.05$). Medians are reported with a distribution-free 95\% confidence interval from order statistics.
+
+\smallskip
+\noindent\textbf{Across workloads.} Raw values cannot be pooled, since each metric varies far more with the rate than with the pair. We therefore rank the six pairs within each workload and report their mean rank over the nine workloads. To show magnitudes, we also divide each run's value by the median of the six pair medians of its workload (1$\times$ is typical for that workload) and pool these ratios in box plots. This summary is descriptive: significance is tested only within each workload.
+
+\smallskip
+\noindent\textbf{Practical significance.} With 30 runs per group, most comparisons reach the smallest possible $p$-value, even for differences of 1\%. We therefore always report the relative difference, and call differences below 5\% \emph{negligible} regardless of $p$.
+
+%% ===================================================================
+\section{Results} \label{sec:results}
+
+\noindent\textbf{Validity: throughput.} Every run issued and started at least 99.977\% of its scheduled requests, so all pairs sustained every target rate.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/rq1_startup_latency_10000req.pdf}
+  \caption{RQ1: per-run median start-up latency (log scale) for each workload. Filled triangles mark the pair with the lowest median; open triangles the pairs not significantly different from it (Mann--Whitney U, Holm, $\alpha=0.05$).}
+  \label{fig:rq1}
+\end{figure*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/startup_p99_ms_10000req.pdf}
+  \caption{RQ1, tail: per-run 99th-percentile start-up latency (log scale) for each workload.}
+  \label{fig:rq1p99}
+\end{figure*}
+
+\begin{table}[t]
+  \caption{Mean rank over the nine workloads (rank~1 answers the question: lowest latency, highest memory or energy) and, in parentheses, the median value relative to the typical pair of each workload.}
+  % Values: mean_rank in tables/rq_summary.csv and relative_median in tables/rq_overall.csv
+  % (metrics startup_p50_ms, rss_mean_mib, process_energy_j, system_energy_j).
+  \label{tab:ranks}
+  \small
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \textbf{RQ1} & \textbf{RQ2} & \multicolumn{2}{c}{\textbf{RQ3 energy}} \\
+    \textbf{Pair} & start-up p50 & RSS & process & package \\
+    \midrule
+    FJ / threads   & 3.89 (1.43) & 4.78 (0.88) & 1.00 (1.17) & 1.00 (1.11) \\
+    FJ / virtual   & 2.89 (0.60) & 1.67 (1.15) & 3.78 (0.98) & 3.78 (1.00) \\
+    FJ / coroutines& 2.44 (0.57) & 3.22 (1.01) & 4.11 (0.99) & 4.11 (0.99) \\
+    MW / threads   & 4.44 (1.41) & 5.78 (0.86) & 2.22 (1.15) & 2.00 (1.10) \\
+    MW / virtual   & 2.56 (0.60) & 1.33 (1.16) & 3.89 (0.98) & 4.11 (1.00) \\
+    MW / coroutines& 4.78 (1.55) & 4.22 (0.99) & 6.00 (0.54) & 6.00 (0.81) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{RQ1: Start-up Latency}
+
+Kruskal--Wallis rejects equality in all nine workloads ($p<10^{-25}$). Figure~\ref{fig:rq1} shows that the answer depends on the target rate:
 \begin{itemize}
-  \item complete the fork/join implementation, and port the load tester to the remaining primitives and models (droping the actor model envisaged in the proposal);
-  \item complete the Bash scripts that run the tests and generate the data;
-  \item develop the Python scripts that process the data;
-  \item develop the Python scripts that visualise the data.
+  \item At \textbf{1,000\,req/s}, the two virtual-thread pairs are first in all three workloads (3.1--4.6\us), tied with each other.
+  \item At \textbf{10,000\,req/s}, virtual threads are first at 0\,ms (1.7\us), and fork/join with coroutines at 10 and 50\,ms (2.5--3.1\us, 25--31\% below virtual threads).
+  \item At \textbf{50,000\,req/s}, fork/join with coroutines is first in all three workloads (1.3\us), 2.8--4.9 times faster than the second pair.
 \end{itemize}
+The same pair is slowest at 0\,ms and 1,000\,req/s (30\us, about 9.7 times the virtual threads), with a factor of 2.9 between its fastest and slowest run. Over all workloads (Table~\ref{tab:ranks}), three pairs have similar mean ranks (2.4--2.9) and none is first in more than five of the nine workloads: no single pair has the lowest start-up latency.
 
-\subsection{Plan}
+The tail (p99, Figure~\ref{fig:rq1p99}) tells a different story at high rates. Master/worker with coroutines has the worst p99 in six of nine workloads, reaching 0.36--0.60\,ms at 50,000\,req/s, 19 to 28 times the best pair. Platform threads, slowest at the median, have the best or tied-best p99 at 50,000\,req/s (15--25\us).
 
-As planned in the proposal, the full testing pipeline, the data sets and the Python scripts are due by 2 December. We propose the following schedule.
-\begin{itemize}
-  \item \textbf{Mid November:} complete fork/join and the remaining implementations.
-  \item \textbf{Late November:} finish the Bash scripts and run the experiments.
-  \item \textbf{By 2 December:} data processing and visualisation scripts, and the full data sets.
-\end{itemize}
+\subsection{RQ2: Memory}
 
-\subsection{Conclusions}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/rq2_memory_overall.pdf}
+  \caption{RQ2: mean RSS per run, relative to the typical pair of its workload, all workloads pooled.}
+  \label{fig:rq2}
+\end{figure}
 
-So far we have (i) clarified the scope of the study, moving from load testing to performance testing and rebuilding the underlying literature accordingly; (ii) defined a reproducible experimental protocol; and (iii) designed and implemented an open-system performance tester with a mocked system under test, using the master/worker model with coroutines. We have not yet collected experimental results, and the project is behind the original plan, which foresaw all load testers implemented by 11 November, since only one of them is complete.
+The virtual-thread pairs use the most memory: one of them is first in all nine workloads, and they are tied with each other in six (Figure~\ref{fig:rq2}). At 1,000\,req/s they use 231--237\,MiB, against 197--205\,MiB for coroutines and 178--187\,MiB for threads; at 10,000\,req/s, 637--718\,MiB against 447--520 and 355--415\,MiB. At 50,000\,req/s all pairs grow to about 1.0--1.3\,GiB, and the gap between the extremes narrows to 5--34\%. Over all workloads (Table~\ref{tab:ranks}), the virtual-thread pairs rank first on average (mean ranks 1.3--1.7), the thread pairs last (4.8--5.8) and the coroutine pairs in between (3.2--4.2). For threads and coroutines, fork/join uses 0--3\% more memory than master/worker in all nine workloads, a negligible difference. At 10,000\,req/s the virtual-thread runs fall into two clusters, around 575 and 695\,MiB, in both models.
 
-The main difficulties were the scarcity of literature on the design of performance testers, which forced us to revisit our references, and the trade-off between performance and reproducibility in request generation. Because the architecture is now settled, we expect the remaining implementations to be considerably faster to produce, and we plan to prioritise the experimental pipeline in the coming weeks.
+\subsection{RQ3: Energy}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/rq3_energy_overall.pdf}
+  \caption{RQ3: process energy per run, relative to the typical pair of its workload, all workloads pooled.}
+  \label{fig:rq3}
+\end{figure}
+
+Fork/join with threads uses the most energy in all nine workloads; master/worker with threads is 0--3\% lower and tied with it in two (Figure~\ref{fig:rq3}). The gap widens with the rate: at 50,000\,req/s the thread pairs use 2,177--2,505\,J (44--50\,W), against 1,556--1,732\,J for virtual threads. Master/worker with coroutines uses the least energy in every workload, 50--61\% below fork/join with threads.
+
+Whole-package energy gives the same ranking but smaller gaps (Table~\ref{tab:ranks}): threads use 1.10--1.11$\times$ the typical package energy, and master/worker with coroutines 0.81$\times$ instead of 0.54$\times$. Energy per request falls with the rate, from 8.5--23\,mJ at 1,000\,req/s to 0.36--1.0\,mJ at 50,000\,req/s.
+
+%% ===================================================================
+\section{Discussion} \label{sec:discussion}
+
+\noindent\textbf{The primitive matters more than the model.} For threads and virtual threads, the two models of the same primitive are within 0--3\% of each other in memory and energy, while the primitives differ from one another by roughly 20--35\%. The model matters only with coroutines, where fork/join and master/worker behave very differently. This follows from our design rather than from the models themselves: both end up with four pacers that start one task per request (Section~\ref{sec:system}), so they differ only in how those pacers are created. The coroutine exception is not a property of the model either: the two versions run their request coroutines on one thread and on four.
+
+\smallskip
+\noindent\textbf{Lower energy at a price.} Master/worker with coroutines uses the least energy because it uses the least CPU time: its CPU share is 2.6 to 8 times lower than that of the other pairs. It pays for it in latency: its response-time p99 exceeds what the mock imposes (20.7\,ms instead of 15.0\,ms at 0\,ms and 50,000\,req/s; 73\,ms instead of 65\,ms at 50\,ms), and its start-up p99 is the worst. The cause is its single thread (Section~\ref{sec:system}): pacers, requests and the database writer take turns on it, so requests wait to be resumed. For a load tester, this delay is silently added to the reported response times, so the energy saving comes at the cost of measurement accuracy.
+
+\smallskip
+\noindent\textbf{Idle workers wake up slowly.} Fork/join with coroutines is the fastest pair at 50,000\,req/s and the slowest at 0\,ms and 1,000\,req/s. Its median start-up latency at 1,000\,req/s falls as the mocked latency grows (30, 10 and 9\us\ at 0, 10 and 50\,ms), that is, as more requests are in flight (about 5, 15 and 55, by Little's law). We conjecture that, at low load, its worker threads park between requests, and each new request pays the cost of waking a thread and its core; at high load the workers never idle. This would also explain its large run-to-run spread, which depends on the machine's power state. We did not verify this explanation.
+
+\smallskip
+\noindent\textbf{Scale of the effects.} Median start-up latencies are all between 1 and 30\us, three orders of magnitude below response times. For the median, the choice of pair matters little to a load tester's accuracy; it matters in the tail, where differences reach 0.6\,ms, and in cost, where the primitive changes memory by about a third and energy by about a fifth for a typical workload. Platform threads are the most expensive choice at high rates; virtual threads offer low median latency and moderate energy at the highest memory cost.
+
+%% ===================================================================
+\section{Threats to Validity} \label{sec:threats}
+
+\noindent\textbf{Monitoring window.} Request timestamps use \texttt{System.nanoTime()}, while power and memory samples carry wall-clock times, so the two cannot be aligned. Memory and energy cover the whole monitoring recording, JVM start-up included, and the warm-up cut cannot be applied to them. Start-up affects all pairs, though not necessarily equally.
+
+\smallskip
+\noindent\textbf{Energy is an estimate.} Process energy relies on PowerJoular's CPU-share attribution; it covers the CPU package, not DRAM. We mitigate this by also reporting package energy, which agrees on the ranking.
+
+\smallskip
+\noindent\textbf{What is measured.} Start-up latency is measured from the actual issue time, not the ideal schedule: if the pacer itself runs late, that delay is not captured. Start-up plus response time is a lower bound on end-to-end latency. RSS is resident memory, not heap in use; the 4\,GiB heap was not pre-touched, so RSS reflects the JVM's heap-growth policy, which may explain the two clusters at 10,000\,req/s.
+
+\smallskip
+\noindent\textbf{Models.} A fork/join design that did not bottleneck on database writes proved difficult, so our fork/join forks only to split the rate and then handles requests as master/worker does. The comparison between models is therefore weak, and for coroutines it is confounded with the number of threads running them.
+
+\smallskip
+\noindent\textbf{Generality.} One machine, one JDK, 4 cores and a mocked system under test. The i7-12700K mixes performance and efficiency cores. The JVM was limited to four processors (\texttt{-XX:ActiveProcessorCount=4}) but not pinned, so the operating system could schedule its threads on cores of either kind. The number of cores, part of the original design, was not varied. Results may differ with real network I/O, where blocking calls would favour virtual threads and coroutines differently. Finally, our findings describe our implementations of each model; another implementation of the same model may behave differently.
+
+\smallskip
+\noindent\textbf{Warm-up.} At 50,000\,req/s, half of the configurations have not settled at the cut. In addition, both coroutine pairs change level about 20\,s into every run at that rate: the start-up latency of master/worker falls by about a quarter, and the p99 of fork/join rises by a factor of 1.4 to 3.1. No cut removes this.
+
+\smallskip
+\noindent\textbf{Data.} One configuration has 24 runs instead of 30; we could not determine why the other six are missing.
+
+%% ===================================================================
+\section{Conclusions} \label{sec:conclusions}
+
+\noindent\textbf{RQ1.} No pair has the lowest start-up latency at every rate. Virtual threads (with either model) are lowest at 1,000\,req/s, and fork/join with coroutines at 50,000\,req/s; at the tail, master/worker with coroutines is worst.
+
+\smallskip
+\noindent\textbf{RQ2.} The two virtual-thread pairs consume the most memory, about 15\% above the typical pair; platform threads consume the least.
+
+\smallskip
+\noindent\textbf{RQ3.} The two platform-thread pairs consume the most energy, 10--17\% above the typical pair, fork/join slightly more than master/worker. Master/worker with coroutines consumes the least, at the cost of the worst tail latency.
+
+\smallskip
+Overall, the choice of primitive matters more than the choice of model, and no pair is best on every metric.
+
+\section*{Artifact Availability and Use of AI Tools}
+The load tester, scripts, raw data and analysis code are available at \url{https://github.com/GDias02/ParallelConcurrentProgrammingScientificMeasurement}; the submitted version is tagged \texttt{submitted}. Claude (Anthropic) was used as a pair programmer for the data analysis. The text of this report was generated from that analysis and then deeply revised by the author, who reviewed all text and analysis, while system design and programming was developed by hand.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% The next two lines define the bibliography style to be used, and
-%% the bibliography file.
 \bibliographystyle{ACM-Reference-Format}
 \bibliography{sample-base}
 

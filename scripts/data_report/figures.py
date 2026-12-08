@@ -1,5 +1,5 @@
-"""All matplotlib code: style, legends and the three kinds of figure (box plots of one metric per
-configuration, latency ECDFs, per-method response times).
+"""All matplotlib code: style, legends and the kinds of figure (box plots of one metric per
+configuration, latency ECDFs, per-method response times, warm-up curves).
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from matplotlib.ticker import FuncFormatter, LogLocator, MaxNLocator, NullFormat
 
 from .model import (
     ConfigKey,
+    F64Array,
     HISTOGRAM_EDGES_NS,
     I64Array,
     MODELS,
@@ -34,6 +35,7 @@ from .model import (
 )
 from .metrics import MetricSpec  # noqa: E402
 from .summaries import group_name  # noqa: E402
+from .warmup import ConfigWarmup, RateKey  # noqa: E402
 
 # Categorical slots 1-3 of the reference palette; validated all-pairs (light mode).
 PRIMITIVE_COLORS: Final[dict[str, str]] = {
@@ -51,6 +53,7 @@ SURFACE: Final = "#ffffff"
 def configure_matplotlib() -> None:
     plt.rcParams.update({
         "svg.fonttype": "none",  # keep text as text in the SVG
+        "pdf.fonttype": 42,  # embed fonts as TrueType in the PDF, so text stays text
         "font.family": "sans-serif",
         "font.size": 8,
         "axes.titlesize": 8,
@@ -111,8 +114,10 @@ def add_figure_legend(figure: Figure, experiments: Sequence[tuple[str, str]], ki
 
 
 def save_figure(figure: Figure, path: Path) -> None:
+    """Write the SVG and, next to it, the same figure as a PDF (what LaTeX can include)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(path, format="svg", bbox_inches="tight")
+    figure.savefig(path.with_suffix(".pdf"), format="pdf", bbox_inches="tight")
     plt.close(figure)
 
 
@@ -420,4 +425,115 @@ def plot_methods(rows: Sequence[Mapping[str, object]], path: Path, n_cores: int,
     add_figure_legend(figure, experiments, "dot")
     figure.text(0.5, -0.01, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
     figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.93))
+    save_figure(figure, path)
+
+
+def position_label(value: float) -> str:
+    """1, 10, 100, 1k, 10k, 100k, 1M."""
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:g}M"
+    return f"{value / 1_000:g}k" if value >= 1_000 else f"{value:g}"
+
+
+def draw_warmup_panel(
+    ax: Axes, curves: Sequence[tuple[str, str, F64Array]], edges: Sequence[int], run_length: int,
+    candidates: Sequence[int], tolerance: float,
+) -> None:
+    """One panel of a warm-up figure. curves: model, primitive and the ratio to the steady
+    level per bin as [bin, median q1 q3]."""
+    ax.axhspan(1.0 - tolerance, 1.0 + tolerance, color=GRID_COLOR, linewidth=0, zorder=0)
+    ax.axhline(1.0, color=TEXT_SECONDARY, linewidth=0.6, zorder=1)
+    for model, primitive, ratio in curves:
+        used = np.flatnonzero(np.isfinite(ratio[:, 0]))
+        if used.size == 0:
+            continue
+        # One step per bin, from its first position to its last; 0 is drawn at 1.
+        last = int(used[-1])
+        x = np.array([max(edge, 1) for edge in edges[: last + 1]] + [run_length], float)
+        y = np.vstack([ratio[: last + 1], ratio[last: last + 1]])
+        color = primitive_color(primitive)
+        ax.fill_between(x, y[:, 1], y[:, 2], step="post", color=color, alpha=0.15, linewidth=0)
+        ax.step(x, y[:, 0], where="post", color=color, linewidth=1.2,
+                linestyle="--" if model != MODELS[0] else "-")
+    for candidate in candidates:
+        if candidate < run_length:
+            ax.axvline(candidate, color=TEXT_PRIMARY, linestyle=":", linewidth=0.8)
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(1.0, run_length)
+    ax.xaxis.set_major_locator(LogLocator(base=10.0))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: position_label(value)))
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.yaxis.set_major_locator(LogLocator(base=10.0))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}\u00d7"))
+    ax.yaxis.set_minor_formatter(NullFormatter())
+    ax.grid(True, axis="both")
+
+
+def plot_warmup_curve(
+    summaries: Sequence[ConfigWarmup], edges: Sequence[int], measure: int, statistic: int,
+    candidates: Sequence[int], tolerance: float, duration_s: int, path: Path, n_cores: int,
+    ylabel: str, note: str,
+) -> None:
+    """Latency against the request's position in the run, as a multiple of the steady level:
+    one panel per mocked latency and target rate."""
+    by_config = {s.config: s for s in summaries if s.config.n_cores == n_cores}
+    if not by_config:
+        return
+    latencies = sorted({c.latency_ms for c in by_config})
+    rps_values = sorted({c.rps for c in by_config})
+    experiments = ordered_experiments(list(by_config))
+    figure, axes = grid_axes(latencies, rps_values, sharey=True, sharex=False)
+    for row, latency in enumerate(latencies):
+        for column, rps in enumerate(rps_values):
+            ax: Axes = axes[row][column]
+            configs = [ConfigKey(model, primitive, latency, rps, n_cores)
+                       for model, primitive in experiments]
+            draw_warmup_panel(
+                ax, [(c.model, c.primitive, by_config[c].bin_ratio[measure, :, statistic])
+                     for c in configs if c in by_config],
+                edges, rps * duration_s, candidates, tolerance)
+            if row == len(latencies) - 1:
+                ax.set_xlabel("position of the request in the run")
+            if column == 0:
+                ax.set_ylabel(ylabel)
+    add_figure_legend(figure, experiments, "line")
+    figure.text(0.5, -0.01, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.93))
+    save_figure(figure, path)
+
+
+def plot_warmup_curve_by_rate(
+    ratios: Mapping[RateKey, F64Array], edges: Sequence[int], measure: int,
+    statistics: Sequence[tuple[int, str]], candidates: Sequence[int], tolerance: float,
+    duration_s: int, path: Path, n_cores: int, note: str,
+) -> None:
+    """The compact warm-up figure: mocked latencies pooled, one column per target rate and
+    one row per statistic (its index among the bin statistics, and the row's label)."""
+    keys = [key for key in ratios if key[3] == n_cores]
+    if not keys:
+        return
+    rps_values = sorted({key[2] for key in keys})
+    present = {(model, primitive) for model, primitive, _, _ in keys}
+    experiments = [(m, p) for m in MODELS for p in PRIMITIVES if (m, p) in present]
+    experiments += sorted(present - set(experiments))
+    figure, axes = plt.subplots(len(statistics), len(rps_values),
+                                figsize=(2.4 * len(rps_values) + 0.4, 1.5 * len(statistics) + 0.8),
+                                sharex="col", sharey="row", squeeze=False)
+    for row, (statistic, label) in enumerate(statistics):
+        for column, rps in enumerate(rps_values):
+            ax: Axes = axes[row][column]
+            draw_warmup_panel(
+                ax, [(model, primitive, ratios[model, primitive, rps, n_cores][measure, :, statistic])
+                     for model, primitive in experiments if (model, primitive, rps, n_cores) in ratios],
+                edges, rps * duration_s, candidates, tolerance)
+            if row == 0:
+                ax.set_title(f"{rps:,} req/s")
+            if row == len(statistics) - 1:
+                ax.set_xlabel("position of the request in the run")
+            if column == 0:
+                ax.set_ylabel(label)
+    add_figure_legend(figure, experiments, "line")
+    figure.text(0.5, -0.01, note, ha="center", va="top", fontsize=6.5, color=TEXT_SECONDARY)
+    figure.tight_layout(rect=(0.0, 0.0, 1.0, 0.9))
     save_figure(figure, path)

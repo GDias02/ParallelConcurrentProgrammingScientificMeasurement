@@ -35,3 +35,9 @@ RQ3,4,process_power_mean_w,3,fork-join/coroutines,270,0.990777,0.882927,1.04029,
 RQ3,4,process_power_mean_w,4,fork-join/virtual-threads,270,0.984889,0.953722,1.00581,0.975478,0.992486,1.89585e-67,0.0628788,False,fork-join/coroutines; master-worker/virtual-threads
 RQ3,4,process_power_mean_w,5,master-worker/virtual-threads,270,0.978705,0.953229,1.00378,0.968431,0.987562,5.56699e-68,0.0609848,False,fork-join/coroutines; fork-join/virtual-threads
 RQ3,4,process_power_mean_w,6,master-worker/coroutines,270,0.543971,0.417418,0.588852,0.488954,0.562658,7.07736e-88,0,False,
+RQ3,4,system_energy_j,1,fork-join/threads,264,1.10945,1.08581,1.28668,1.10669,1.11233,,,True,
+RQ3,4,system_energy_j,2,master-worker/threads,270,1.09605,1.08053,1.26539,1.09459,1.09791,0.0010587,0.408768,False,
+RQ3,4,system_energy_j,3,fork-join/virtual-threads,270,0.996617,0.959616,1.00108,0.994232,0.997916,5.79057e-88,0.000294613,False,master-worker/virtual-threads; fork-join/coroutines
+RQ3,4,system_energy_j,4,master-worker/virtual-threads,270,0.995112,0.957873,1.00165,0.993421,0.997029,5.79057e-88,0.000112233,False,fork-join/virtual-threads; fork-join/coroutines
+RQ3,4,system_energy_j,5,fork-join/coroutines,270,0.986377,0.936745,1.03926,0.981009,0.993852,1.89527e-83,0.0136644,False,fork-join/virtual-threads; master-worker/virtual-threads
+RQ3,4,system_energy_j,6,master-worker/coroutines,270,0.808853,0.73708,0.858407,0.753677,0.819741,5.79057e-88,0,False,

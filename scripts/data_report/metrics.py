@@ -52,7 +52,7 @@ METRICS: Final[tuple[MetricSpec, ...]] = (
     MetricSpec("process_power_std_w", "Process power, std. dev.", "W", "neutral"),
     MetricSpec("process_cpu_usage_mean", "Process CPU share, mean", "fraction", "neutral"),
     MetricSpec("process_energy_per_request_mj", "Process energy per request", "mJ", "lower", True),
-    MetricSpec("system_energy_j", "System CPU energy", "J", "lower"),
+    MetricSpec("system_energy_j", "System CPU energy", "J", "lower", True),
     MetricSpec("system_power_mean_w", "System CPU power, mean", "W", "lower"),
     MetricSpec("process_power_samples", "Valid process power samples", "samples", "neutral"),
     MetricSpec("process_power_invalid_samples", "Invalid (-1) process power samples", "samples", "neutral"),
@@ -84,7 +84,7 @@ RESEARCH_QUESTIONS: Final[tuple[ResearchQuestion, ...]] = (
                      ("rss_mean_mib", "rss_peak_mib")),
     ResearchQuestion("RQ3", "rq3_energy",
                      f"What {PAIR} consumes the most energy?", "highest",
-                     ("process_energy_j", "process_power_mean_w")),
+                     ("process_energy_j", "process_power_mean_w", "system_energy_j")),
 )
 
 # Extra figure of a question's headline metric for one workload alone:
